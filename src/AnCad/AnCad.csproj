@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <EnableMcp Condition="'$(EnableMcp)' == ''">true</EnableMcp>
+    <AssemblyName Condition="'$(EnableMcp)' == 'true'">AnCad_AI_MCP</AssemblyName>
+    <AssemblyName Condition="'$(EnableMcp)' != 'true'">AnCad_Standard</AssemblyName>
+    <RootNamespace>AnCad</RootNamespace>
+    <Version>1.3.4</Version>
+    <Product Condition="'$(EnableMcp)' == 'true'">AnCAD (AI &amp; MCP Edition)</Product>
+    <Product Condition="'$(EnableMcp)' != 'true'">AnCAD (Standard Edition)</Product>
+    <Company>AnCAD</Company>
+    <ApplicationIcon>Assets\ancad.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(EnableMcp)' == 'true'">
+    <DefineConstants>$(DefineConstants);ENABLE_MCP</DefineConstants>
+  </PropertyGroup>
+
+  <!-- Khi build bản Standard (không MCP): loại bỏ hoàn toàn mã nguồn & giao diện MCP / AI Chat -->
+  <ItemGroup Condition="'$(EnableMcp)' != 'true'">
+    <Compile Remove="Mcp\LocalBridgeServer.cs" />
+    <Compile Remove="Mcp\AiAgentService.cs" />
+    <Compile Remove="Dialogs\McpConfigDialog.xaml.cs" />
+    <Page Remove="Dialogs\McpConfigDialog.xaml" />
+    <Compile Remove="Controls\AiChatPanel.xaml.cs" />
+    <Page Remove="Controls\AiChatPanel.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\ancad_logo.png" />
+    <Resource Include="Assets\ancad.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ACadSharp" Version="3.8.67" />
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="netDxf" Version="2023.11.10" />
+  </ItemGroup>
+</Project>

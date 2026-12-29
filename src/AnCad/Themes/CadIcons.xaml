@@ -1,0 +1,349 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Màu icon CAD chuẩn giao diện tối -->
+    <SolidColorBrush x:Key="IcoLine" Color="#CFD8E8"/>
+    <SolidColorBrush x:Key="IcoCyan" Color="#56C8F5"/>
+    <SolidColorBrush x:Key="IcoBlue" Color="#5A9BFF"/>
+    <SolidColorBrush x:Key="IcoGold" Color="#F0C65A"/>
+    <SolidColorBrush x:Key="IcoGreen" Color="#5BD67D"/>
+    <SolidColorBrush x:Key="IcoRed" Color="#F06B6B"/>
+    <SolidColorBrush x:Key="IcoOrange" Color="#F2994A"/>
+
+    <!-- ==================== VẼ (DRAW) ==================== -->
+    <DrawingImage x:Key="IconLine">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 4,20 L 20,4"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 2.5,20 A 2,2 0 1 1 6.5,20 A 2,2 0 1 1 2.5,20 Z"/>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 18,4 A 2,2 0 1 1 22,4 A 2,2 0 1 1 18,4 Z"/>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconPline">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 3,18 L 10,6 L 17,14 L 21,6"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 1.5,18 A 1.8,1.8 0 1 1 5.1,18 A 1.8,1.8 0 1 1 1.5,18 Z"/>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 8.2,6 A 1.8,1.8 0 1 1 11.8,6 A 1.8,1.8 0 1 1 8.2,6 Z"/>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 15.2,14 A 1.8,1.8 0 1 1 18.8,14 A 1.8,1.8 0 1 1 15.2,14 Z"/>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 19.2,6 A 1.8,1.8 0 1 1 22.8,6 A 1.8,1.8 0 1 1 19.2,6 Z"/>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconCircle">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 12,3 A 9,9 0 1 1 11.99,3 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 12,12 L 19,8"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.3"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 10.2,12 A 1.8,1.8 0 1 1 13.8,12 A 1.8,1.8 0 1 1 10.2,12 Z"/>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconArc">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 4,19 A 14,14 0 0 1 19,4"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 2.3,19 A 1.7,1.7 0 1 1 5.7,19 A 1.7,1.7 0 1 1 2.3,19 Z"/>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 7.5,9.5 A 1.7,1.7 0 1 1 10.9,9.5 A 1.7,1.7 0 1 1 7.5,9.5 Z"/>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 17.3,4 A 1.7,1.7 0 1 1 20.7,4 A 1.7,1.7 0 1 1 17.3,4 Z"/>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconRect">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 4,6 L 20,6 L 20,18 L 4,18 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 2.5,6 A 1.6,1.6 0 1 1 5.7,6 A 1.6,1.6 0 1 1 2.5,6 Z"/>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 18.4,18 A 1.6,1.6 0 1 1 21.6,18 A 1.6,1.6 0 1 1 18.4,18 Z"/>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconPolygon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 12,3 L 20,8 L 20,16 L 12,21 L 4,16 L 4,8 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Brush="{StaticResource IcoCyan}" Geometry="M 10.4,12 A 1.6,1.6 0 1 1 13.6,12 A 1.6,1.6 0 1 1 10.4,12 Z"/>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconHatch">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 4,4 L 20,4 L 20,20 L 4,20 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 4,10 L 10,4 M 4,16 L 16,4 M 6,20 L 20,6 M 12,20 L 20,12"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.2"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconPoint">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 5,5 L 19,19 M 19,5 L 5,19"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 12,7 A 5,5 0 1 1 11.99,7 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.3"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <!-- ==================== HIỆU CHỈNH (MODIFY) ==================== -->
+    <DrawingImage x:Key="IconMove">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 12,3 L 12,21 M 3,12 L 21,12 M 9,6 L 12,3 L 15,6 M 9,18 L 12,21 L 15,18 M 6,9 L 3,12 L 6,15 M 18,9 L 21,12 L 18,15"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconCopy">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 3,9 L 13,9 L 13,19 L 3,19 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 11,4 L 21,4 L 21,14 L 11,14 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconRotate">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 19,12 A 7,7 0 1 1 16,6.2 M 16,3 L 16.5,6.8 L 12.8,6.5"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconMirror">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 12,3 L 12,21"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGold}" Thickness="1.3"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 9,6 L 4,17 L 9,17 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 15,6 L 20,17 L 15,17 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconScale">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 4,11 L 13,11 L 13,20 L 4,20 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 4,4 L 20,4 L 20,20 L 4,20 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.3"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 13,11 L 18,6 M 15,6 L 18,6 L 18,9"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGold}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconOffset">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 4,16 A 12,12 0 0 1 16,4"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 9,20 A 11,11 0 0 1 20,9"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconErase">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 5,5 L 19,19 M 19,5 L 5,19"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoRed}" Thickness="2"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconJoin">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 3,12 L 10,12 M 14,12 L 21,12"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.8"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 8,9 L 11,12 L 8,15 M 16,9 L 13,12 L 16,15"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconExplode">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 6,6 L 11,6 L 11,11 M 13,6 L 18,6 L 18,11 M 6,13 L 6,18 L 11,18 M 18,13 L 18,18 L 13,18"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGold}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <!-- ==================== CHÚ THÍCH & ĐO ĐẠC ==================== -->
+    <DrawingImage x:Key="IconText">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 5,20 L 12,4 L 19,20 M 8,14 L 16,14"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="2"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconDim">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 4,4 L 4,18 M 20,4 L 20,18 M 4,10 L 20,10 M 7,7 L 4,10 L 7,13 M 17,7 L 20,10 L 17,13"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGold}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconMeasure">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 3,8 L 21,8 L 21,16 L 3,16 Z M 7,8 L 7,12 M 11,8 L 11,13 M 15,8 L 15,12 M 19,8 L 19,12"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGold}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconArea">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#3556C8F5" Geometry="M 4,7 L 19,4 L 20,18 L 6,20 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconId">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 12,3 L 12,21 M 3,12 L 21,12 M 12,7 A 5,5 0 1 1 11.99,7 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGreen}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <!-- ==================== CHUYỂN TỌA ĐỘ & TRẮC ĐỊA ==================== -->
+    <DrawingImage x:Key="IconCoordPoints">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 3,4 L 18,4 L 18,17 L 3,17 Z M 3,8 L 18,8 M 3,12 L 18,12 M 9,4 L 9,17"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.4"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 18,13 L 18,21 M 14,17 L 22,17"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGreen}" Thickness="2.2"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconCoordDrawing">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 3,6 L 19,6 M 15,3 L 19,6 L 15,9"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.8"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 21,17 L 5,17 M 9,14 L 5,17 L 9,20"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoRed}" Thickness="1.8"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 6,11 L 18,11"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGold}" Thickness="1.2"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconDxfToKml">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#284B8BFA" Geometry="M 12,3 A 9,9 0 1 1 11.99,3 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 3,12 L 21,12 M 12,3 C 8,7 8,17 12,21 C 16,17 16,7 12,3"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoBlue}" Thickness="1.3"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconKmlToDxf">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#30F0C65A" Geometry="M 3,6 L 10,6 L 12,9 L 21,9 L 21,19 L 3,19 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGold}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 12,11 L 12,17 M 9,14 L 12,17 L 15,14"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGreen}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconShiftXy">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 4,14 L 12,14 L 12,20 L 4,20 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.4"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 12,4 L 20,4 L 20,10 L 12,10 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 8,14 L 15,8 M 12,8 L 15,8 L 15,11"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGold}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconBenchmark">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 12,3 A 9,9 0 1 1 11.99,3 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.4"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 12,6 L 18,17 L 6,17 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGold}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Brush="{StaticResource IcoRed}" Geometry="M 10.6,13.5 A 1.4,1.4 0 1 1 13.4,13.5 A 1.4,1.4 0 1 1 10.6,13.5 Z"/>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <!-- ==================== TIỆN ÍCH, KHUNG NHÌN, LỚP, TỆP, BẢN QUYỀN ==================== -->
+    <DrawingImage x:Key="IconMatchProp">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 4,4 L 15,4 L 15,18 L 4,18 Z M 7,8 L 12,8 M 7,12 L 12,12"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.4"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 14,15 L 20,21 M 17,12 L 21,16"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoOrange}" Thickness="1.8"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconZoom">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 10,4 A 6,6 0 1 1 9.99,4 Z M 15,15 L 21,21"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.7"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 7,10 L 13,10 M 10,7 L 10,13"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.4"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconLayers">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 12,4 L 21,9 L 12,14 L 3,9 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+                <GeometryDrawing Geometry="M 3,13 L 12,18 L 21,13 M 3,17 L 12,22 L 21,17"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.4"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconNew">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 5,3 L 14,3 L 19,8 L 19,21 L 5,21 Z M 14,3 L 14,8 L 19,8"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoBlue}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconOpen">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 3,6 L 9,6 L 11,9 L 21,9 L 19,19 L 3,19 Z"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGold}" Thickness="1.6"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconSave">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 4,4 L 17,4 L 20,7 L 20,20 L 4,20 Z M 8,4 L 8,10 L 16,10 L 16,4 M 8,20 L 8,14 L 16,14 L 16,20"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoLine}" Thickness="1.5"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconUndo">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 9,7 L 4,11 L 9,15 M 4,11 L 15,11 A 5,5 0 0 1 15,20 L 11,20"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.7"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconRedo">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 15,7 L 20,11 L 15,15 M 20,11 L 9,11 A 5,5 0 0 0 9,20 L 13,20"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoCyan}" Thickness="1.7"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="IconKey">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M 8,7 A 4.5,4.5 0 1 1 7.99,7 Z M 11.5,11.5 L 20,20 M 16,16 L 19,13 M 18,18 L 21,15"><GeometryDrawing.Pen><Pen Brush="{StaticResource IcoGold}" Thickness="1.8"/></GeometryDrawing.Pen></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+</ResourceDictionary>

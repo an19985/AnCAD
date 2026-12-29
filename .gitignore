@@ -1,0 +1,30 @@
+# Build outputs
+bin/
+obj/
+dist/
+out/
+Release/
+Debug/
+Updates/
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# User/runtime data & licenses
+*.lic
+issued_keys.csv
+Recent.txt
+ancad.ini
+ai_config.json
+*.log
+*.tmp
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

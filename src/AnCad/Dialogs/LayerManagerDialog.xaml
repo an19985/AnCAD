@@ -1,0 +1,43 @@
+<Window x:Class="AnCad.Dialogs.LayerManagerDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Quản lý lớp (Layers)" Width="620" Height="420" WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgMain}" Foreground="{StaticResource FgMain}">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="10"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="10"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal">
+            <Button Content="➕ Thêm lớp" Click="OnAddLayer" Margin="0,0,6,0"/>
+            <Button Content="✔ Đặt làm lớp hiện hành" Click="OnSetCurrent" Margin="0,0,6,0"/>
+            <Button Content="🎨 Đổi màu" Click="OnChangeColor" Margin="0,0,6,0"/>
+            <Button Content="🗑 Xóa lớp" Click="OnDeleteLayer"/>
+        </StackPanel>
+
+        <DataGrid x:Name="GridLayers" Grid.Row="2" AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Single">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Tên lớp" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                <DataGridCheckBoxColumn Header="Bật" Binding="{Binding Visible, UpdateSourceTrigger=PropertyChanged}" Width="55"/>
+                <DataGridCheckBoxColumn Header="Đóng băng" Binding="{Binding Frozen, UpdateSourceTrigger=PropertyChanged}" Width="80"/>
+                <DataGridCheckBoxColumn Header="Khóa" Binding="{Binding Locked, UpdateSourceTrigger=PropertyChanged}" Width="55"/>
+                <DataGridTemplateColumn Header="Màu" Width="70">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Border Width="38" Height="16" Background="{Binding Brush}" BorderBrush="#667085" BorderThickness="1" CornerRadius="2"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <Grid Grid.Row="4">
+            <TextBlock x:Name="TbCurrent" VerticalAlignment="Center" Foreground="{StaticResource FgMuted}"/>
+            <Button Content="Đóng" Width="90" HorizontalAlignment="Right" Click="OnClose"/>
+        </Grid>
+    </Grid>
+</Window>

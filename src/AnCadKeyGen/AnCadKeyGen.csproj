@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>AnCadKeyGen</AssemblyName>
+    <RootNamespace>AnCadKeyGen</RootNamespace>
+    <Version>1.1.0</Version>
+    <Product>AnCAD License Key Manager</Product>
+    <ApplicationIcon>..\AnCad\Assets\ancad.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\AnCad\Licensing\LicenseEngine.cs" Link="Licensing\LicenseEngine.cs" />
+    <Page Include="..\AnCad\Themes\DarkTheme.xaml" Link="Themes\DarkTheme.xaml" />
+    <Resource Include="..\AnCad\Assets\ancad_logo.png" Link="Assets\ancad_logo.png" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,70 @@
+<Window x:Class="AnCad.Dialogs.LicenseDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Đăng ký &amp; Gia hạn bản quyền AnCAD"
+        Width="590" Height="450" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgMain}" Foreground="{StaticResource FgMain}">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="10"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="10"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="10"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Trạng thái & Thời hạn -->
+        <Border Grid.Row="0" Background="{StaticResource BgPanel}" CornerRadius="3" Padding="12">
+            <StackPanel>
+                <TextBlock Text="TRẠNG THÁI &amp; THỜI HẠN SỬ DỤNG" FontWeight="Bold" FontSize="12.5" Margin="0,0,0,5"/>
+                <TextBlock x:Name="TbStatus" Text="Đang kiểm tra..." FontSize="13" FontWeight="SemiBold" Foreground="#7EE787" TextWrapping="Wrap"/>
+                <TextBlock x:Name="TbExpiryDetail" Text="" FontSize="12" Foreground="#B4BECA" Margin="0,3,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Mã câu hỏi / Mã máy -->
+        <Border Grid.Row="2" Background="{StaticResource BgPanel}" CornerRadius="3" Padding="12">
+            <StackPanel>
+                <TextBlock Text="MÃ CÂU HỎI / MÃ MÁY (GỬI MÃ NÀY ĐỂ NHẬN KEY ĐĂNG KÝ HOẶC GIA HẠN)" FontWeight="Bold" FontSize="11.5" Margin="0,0,0,6"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="TbMachineId" IsReadOnly="True" FontFamily="Consolas" FontSize="14.5" FontWeight="Bold" Foreground="#6CA4FF"/>
+                    <Button Grid.Column="2" Content="Sao chép mã" Click="OnCopyMachineId"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- Ô nhập Key -->
+        <Border Grid.Row="4" Background="{StaticResource BgPanel}" CornerRadius="3" Padding="12">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="MÃ ĐĂNG KÝ / KEY GIA HẠN (LICENSE KEY)" FontWeight="Bold" FontSize="11.5" Margin="0,0,0,6"/>
+                <TextBox x:Name="TbLicenseKey" AcceptsReturn="False" TextWrapping="Wrap" VerticalContentAlignment="Top"
+                         FontFamily="Consolas" FontSize="12" Padding="8"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Hướng dẫn gia hạn -->
+        <Border Grid.Row="6" Background="#252B36" BorderBrush="#3B4558" BorderThickness="1" CornerRadius="3" Padding="10">
+            <TextBlock Text="Cách gia hạn thời gian: Sao chép Mã câu hỏi ở trên gửi cho quản trị viên để nhận Key gia hạn mới (hoặc tệp ancad.lic mới), sau đó dán vào ô trên và bấm Kích hoạt / Gia hạn — thời hạn mới sẽ được cập nhật ngay."
+                       FontSize="11.5" Foreground="#9CA6B8" TextWrapping="Wrap"/>
+        </Border>
+
+        <!-- Nút thao tác -->
+        <Grid Grid.Row="8">
+            <Button Content="📂 Nạp tệp ancad.lic..." HorizontalAlignment="Left" Click="OnLoadFile"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Đóng" Width="84" Margin="0,0,8,0" IsCancel="True"/>
+                <Button Content="Kích hoạt / Gia hạn" Width="165" Click="OnActivate"
+                        Background="#3B5B8C" BorderBrush="#5C85C2" FontWeight="SemiBold"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

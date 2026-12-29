@@ -1,0 +1,50 @@
+<Window x:Class="AnCad.Dialogs.SaveAsVersionDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Sao lưu bản vẽ — Chọn định dạng &amp; phiên bản AutoCAD"
+        Width="520" Height="270" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgMain}" Foreground="{StaticResource FgMain}">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="{StaticResource BgPanel}" CornerRadius="3" Padding="14">
+            <StackPanel>
+                <TextBlock Text="CHỌN ĐỊNH DẠNG &amp; PHIÊN BẢN SAO LƯU" FontWeight="Bold" FontSize="12.5" Foreground="#6CA4FF" Margin="0,0,0,12"/>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="135"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Định dạng tệp:" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="CbFormat" Grid.Column="1" SelectionChanged="OnFormatChanged">
+                        <ComboBoxItem Content="AutoCAD Drawing (*.dwg)" Tag="dwg" IsSelected="True"/>
+                        <ComboBoxItem Content="AutoCAD DXF (*.dxf)" Tag="dxf"/>
+                    </ComboBox>
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="135"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Phiên bản CAD:" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="CbVersion" Grid.Column="1"/>
+                </Grid>
+
+                <TextBlock x:Name="TbNote" Text="Phiên bản AutoCAD 2007 / 2010 / 2013 tương thích rộng nhất với các phần mềm CAD hiện nay."
+                           FontSize="11.5" Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Hủy" Width="84" Margin="0,0,8,0" IsCancel="True"/>
+            <Button Content="Chọn nơi lưu..." Width="135" Click="OnSaveClick"
+                    Background="#3B5B8C" BorderBrush="#5C85C2" FontWeight="SemiBold"/>
+        </StackPanel>
+    </Grid>
+</Window>

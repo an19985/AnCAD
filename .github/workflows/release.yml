@@ -1,0 +1,81 @@
+name: Build and Release AnCAD
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag (e.g. v1.3.5)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish AnCad_Standard.exe (No-MCP)
+        run: |
+          dotnet publish src/AnCad/AnCad.csproj -c Release -r win-x64 \
+            -p:EnableMcp=false \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:DebugType=none \
+            -p:DebugSymbols=false \
+            -o release_out/standard
+
+      - name: Publish AnCad_AI_MCP.exe (AI + MCP)
+        run: |
+          dotnet publish src/AnCad/AnCad.csproj -c Release -r win-x64 \
+            -p:EnableMcp=true \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:DebugType=none \
+            -p:DebugSymbols=false \
+            -o release_out/ai_mcp
+
+      - name: Publish AnCadMcp.exe (MCP Server)
+        run: |
+          dotnet publish src/AnCadMcp/AnCadMcp.csproj -c Release -r win-x64 \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:DebugType=none \
+            -p:DebugSymbols=false \
+            -o release_out/mcp
+
+      - name: Publish AnCadKeyGen.exe
+        run: |
+          dotnet publish src/AnCadKeyGen/AnCadKeyGen.csproj -c Release -r win-x64 \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:DebugType=none \
+            -p:DebugSymbols=false \
+            -o release_out/keygen
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: AnCAD ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release_out/standard/AnCad_Standard.exe
+            release_out/ai_mcp/AnCad_AI_MCP.exe
+            release_out/mcp/AnCadMcp.exe
+            release_out/keygen/AnCadKeyGen.exe

@@ -1,0 +1,91 @@
+<Window x:Class="AnCad.Dialogs.ConvertDrawingDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Chuyển tọa độ bản vẽ (VN2000 ↔ WGS84 / Đổi múi chiếu)"
+        Width="740" Height="310" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgMain}" Foreground="{StaticResource FgMain}">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Hệ nguồn -->
+            <Border Grid.Column="0" Background="{StaticResource BgPanel}" CornerRadius="3" Padding="14">
+                <StackPanel>
+                    <TextBlock Text="HỆ TỌA ĐỘ NGUỒN (BẢN VẼ HIỆN TẠI)" FontWeight="Bold" FontSize="12.5" Margin="0,0,0,12"/>
+                    <ComboBox x:Name="CbSrcSys" Margin="0,0,0,10" SelectionChanged="OnSrcChanged">
+                        <ComboBoxItem Content="Hệ TĐ VN2000" IsSelected="True"/>
+                        <ComboBoxItem Content="Hệ TĐ WGS84 (UTM)"/>
+                    </ComboBox>
+                    <ComboBox x:Name="CbSrcZone" Margin="0,0,0,10" SelectionChanged="OnSrcChanged">
+                        <ComboBoxItem Content="K=0.9999 - UTM 3°" IsSelected="True"/>
+                        <ComboBoxItem Content="K=0.9996 - UTM 6°"/>
+                    </ComboBox>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="48"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="44"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox x:Name="CbSrcProv" Grid.Column="0" SelectionChanged="OnSrcProvChanged"/>
+                        <TextBox x:Name="TbSrcDeg" Grid.Column="2" Text="106" HorizontalContentAlignment="Center"/>
+                        <TextBlock Grid.Column="3" Text="Độ" VerticalAlignment="Center" Margin="4,0,5,0"/>
+                        <TextBox x:Name="TbSrcMin" Grid.Column="4" Text="00" HorizontalContentAlignment="Center"/>
+                        <TextBlock Grid.Column="5" Text="Phút" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Hệ đích -->
+            <Border Grid.Column="2" Background="{StaticResource BgPanel}" CornerRadius="3" Padding="14">
+                <StackPanel>
+                    <TextBlock Text="HỆ TỌA ĐỘ ĐÍCH" FontWeight="Bold" FontSize="12.5" Margin="0,0,0,12"/>
+                    <ComboBox x:Name="CbDstSys" Margin="0,0,0,10" SelectionChanged="OnDstChanged">
+                        <ComboBoxItem Content="Hệ TĐ VN2000" IsSelected="True"/>
+                        <ComboBoxItem Content="Hệ TĐ WGS84 (UTM)"/>
+                    </ComboBox>
+                    <ComboBox x:Name="CbDstZone" Margin="0,0,0,10" SelectionChanged="OnDstChanged">
+                        <ComboBoxItem Content="K=0.9999 - UTM 3°"/>
+                        <ComboBoxItem Content="K=0.9996 - UTM 6°" IsSelected="True"/>
+                    </ComboBox>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="48"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="44"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox x:Name="CbDstProv" Grid.Column="0" SelectionChanged="OnDstProvChanged"/>
+                        <TextBox x:Name="TbDstDeg" Grid.Column="2" Text="105" HorizontalContentAlignment="Center"/>
+                        <TextBlock Grid.Column="3" Text="Độ" VerticalAlignment="Center" Margin="4,0,5,0"/>
+                        <TextBox x:Name="TbDstMin" Grid.Column="4" Text="00" HorizontalContentAlignment="Center"/>
+                        <TextBlock Grid.Column="5" Text="Phút" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Thanh nút -->
+        <Grid Grid.Row="2">
+            <CheckBox x:Name="ChkSelectedOnly" Content="Chỉ chuyển các đối tượng đang chọn" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Hủy" Width="84" Margin="0,0,8,0" IsCancel="True"/>
+                <Button Content="Tính chuyển bản vẽ" Width="160" Click="OnConvert" Background="#47536B" BorderBrush="#647494" FontWeight="SemiBold"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>
