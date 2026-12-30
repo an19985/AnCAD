@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using AnCad.Commands;
 using AnCad.Model;
@@ -26,11 +26,11 @@ public enum OsnapFlags
 }
 
 /// <summary>
-/// Vùng vẽ CAD hiệu năng cao (tương đương CAD thương mại):
-/// - Tách riêng 3 lớp hiển thị: nền/lưới (OnRender), bản vẽ gộp StreamGeometry + BitmapCache (_scene),
-///   vùng chọn (_selVisual) và lớp tương tác 60 FPS (_overlay: con trỏ, OSNAP, hover, preview).
-/// - Pan/Zoom trên bản vẽ lớn biến đổi trực tiếp trên GPU rồi mới vẽ lại sắc nét sau 120ms nghỉ.
-/// - Cắt tỉa viewport, HitTest, OSNAP và chọn cửa sổ qua chỉ mục không gian SpatialGrid O(1).
+/// Vùng vẽ CAD hiệu năng cao (chuẩn CAD thương mại):
+/// - Bộ vẽ trực tiếp ra bộ đệm điểm ảnh WriteableBitmap (CadRasterizer) chạy trên luồng nền,
+///   không bao giờ làm đơ giao diện dù bản vẽ có hàng trăm nghìn đối tượng để full màn hình.
+/// - Pan/Zoom biến đổi trực tiếp 1 ảnh duy nhất trên GPU ở 60–120 FPS, tự vẽ lại sắc nét ở nền.
+/// - Cắt tỉa viewport, HitTest, bắt điểm OSNAP và chọn cửa sổ qua SpatialGrid O(1).
 /// </summary>
 public sealed class CadCanvas : FrameworkElement
 {
@@ -62,18 +62,6 @@ public sealed class CadCanvas : FrameworkElement
             EndLineCap = PenLineCap.Round,
             LineJoin = PenLineJoin.Round,
             MiterLimit = 2
-        };
-        p.Freeze();
-        return p;
-    }
-
-    static Pen MkBatchPen(Color c, double w)
-    {
-        var p = new Pen(Freeze(new SolidColorBrush(c)), w)
-        {
-            StartLineCap = PenLineCap.Flat,
-            EndLineCap = PenLineCap.Flat,
-            LineJoin = PenLineJoin.Bevel
         };
         p.Freeze();
         return p;
@@ -112,35 +100,40 @@ public sealed class CadCanvas : FrameworkElement
 
     readonly Dictionary<Color, Pen> _penCache = new();
     readonly Dictionary<(Color, int), Pen> _lwPenCache = new();
-    readonly Dictionary<Color, Pen> _batchPenCache = new();
-    readonly Dictionary<(Color, int), Pen> _batchLwPenCache = new();
     readonly Dictionary<Color, Pen> _selPenCache = new();
 
-    // Cây hình ảnh tách lớp: _sceneHost (_scene + _selVisual) và _overlay
+    // Cây hình ảnh tách lớp: _sceneHost (_sceneVisual + _textVisual + _selVisual) và _overlay
     readonly ContainerVisual _sceneHost = new();
-    readonly DrawingVisual _scene = new();
+    readonly DrawingVisual _sceneVisual = new();
+    readonly DrawingVisual _textVisual = new();
     readonly DrawingVisual _selVisual = new();
     readonly DrawingVisual _overlay = new();
     readonly MatrixTransform _sceneTransform = new();
     RectangleGeometry _viewportClip;
 
-    // Trạng thái vẽ gộp theo khung hình & biến đổi tức thì khi pan/zoom
-    bool _sceneDirty = true;
+    // Framebuffer WriteableBitmap + chạy nền đa luồng
+    WriteableBitmap _bitmap;
+    int _bmpW, _bmpH;
+    double _bmpDpi = 1.0;
+    uint[] _recyclePixels;
+    Entity[] _entitySnapshot;
+    int _entitySnapshotVer = -1;
+    CancellationTokenSource _renderCts;
+    int _renderSeq;
+    bool _renderInFlight;
+
+    // Trạng thái vẽ gộp theo khung hình
     bool _selDirty = true;
     bool _overlayDirty = true;
     bool _renderHooked;
     bool _hasScene;
+    bool _viewInitialized;
+    bool _pendingZoomExtents;
     ViewXf _sceneView;
-    double _lastSceneMs;
     long _lastSceneRenderTick;
     readonly DispatcherTimer _viewDebounce;
 
-    // Bộ đệm tái sử dụng để tránh cấp phát GC trên mỗi khung hình
-    readonly List<int> _queryIndices = new();
     readonly List<int> _hitIndices = new();
-    readonly List<HatchEnt> _hatches = new();
-    readonly List<TextEnt> _texts = new();
-    readonly Dictionary<Pen, List<Entity>> _penBuckets = new();
 
     public event Action<string> PromptChanged;
     public event Action<string> Message;
@@ -160,21 +153,22 @@ public sealed class CadCanvas : FrameworkElement
         ClipToBounds = true;
         Focusable = true;
         SnapsToDevicePixels = false;
-        RenderOptions.SetEdgeMode(this, EdgeMode.Unspecified);
+        RenderOptions.SetBitmapScalingMode(_sceneVisual, BitmapScalingMode.Linear);
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
         _sceneHost.Transform = _sceneTransform;
-        _sceneHost.Children.Add(_scene);
+        _sceneHost.Children.Add(_sceneVisual);
+        _sceneHost.Children.Add(_textVisual);
         _sceneHost.Children.Add(_selVisual);
         AddVisualChild(_sceneHost);
         AddVisualChild(_overlay);
 
-        _viewDebounce = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(120) };
+        _viewDebounce = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(70) };
         _viewDebounce.Tick += (_, _) =>
         {
             _viewDebounce.Stop();
-            RequestRender(scene: true, selection: true, overlay: true, grid: GridOn);
+            StartSceneRenderAsync();
         };
 
         doc.Changed += OnDocChanged;
@@ -182,26 +176,31 @@ public sealed class CadCanvas : FrameworkElement
 
         Loaded += (_, _) =>
         {
-            ConfigureBitmapCache();
             UpdateViewportClip();
-            if (Doc.Entities.Count > 0) ZoomExtents(); else ResetView();
+            if (!_viewInitialized)
+            {
+                if (Doc.Entities.Count > 0) ZoomExtents(); else ResetView();
+            }
+            else if (_pendingZoomExtents)
+            {
+                _pendingZoomExtents = false;
+                ZoomExtents();
+            }
+            else
+            {
+                StartSceneRenderAsync();
+            }
         };
         Unloaded += (_, _) =>
         {
             _viewDebounce.Stop();
+            _renderCts?.Cancel();
             if (_renderHooked)
             {
                 CompositionTarget.Rendering -= OnFrameRender;
                 _renderHooked = false;
             }
         };
-    }
-
-    void ConfigureBitmapCache()
-    {
-        double dpi = 1.0;
-        try { dpi = Math.Clamp(VisualTreeHelper.GetDpi(this).DpiScaleX, 1.0, 2.0); } catch { }
-        _scene.CacheMode = new BitmapCache { RenderAtScale = dpi, SnapsToDevicePixels = false };
     }
 
     void UpdateViewportClip()
@@ -217,11 +216,20 @@ public sealed class CadCanvas : FrameworkElement
     {
         base.OnRenderSizeChanged(sizeInfo);
         UpdateViewportClip();
-        RequestRender(scene: true, selection: true, overlay: true, grid: true);
+        if (_pendingZoomExtents && ActualWidth > 10 && ActualHeight > 10)
+        {
+            _pendingZoomExtents = false;
+            ZoomExtents();
+            return;
+        }
+        RequestRender(selection: true, overlay: true, grid: true);
+        StartSceneRenderAsync();
     }
 
     void OnDocChanged()
     {
+        _entitySnapshot = null;
+        _entitySnapshotVer = -1;
         if (Selection.Count > 16)
         {
             var alive = new HashSet<Entity>(Doc.Entities);
@@ -231,21 +239,26 @@ public sealed class CadCanvas : FrameworkElement
         {
             Selection.RemoveWhere(e => !Doc.Entities.Contains(e));
         }
-        RequestRender(scene: true, selection: true, overlay: true);
+        StartSceneRenderAsync();
+        RequestRender(selection: true, overlay: true);
         SelectionChanged?.Invoke();
     }
 
     void OnLayerAppearanceChanged()
     {
-        RequestRender(scene: true, selection: true, overlay: false);
+        StartSceneRenderAsync();
+        RequestRender(selection: true, overlay: false);
     }
 
     /// <summary>Vẽ lại toàn bộ vùng vẽ (dùng khi thay đổi lớp, bật/tắt lưới...).</summary>
-    public void Refresh() => RequestRender(scene: true, selection: true, overlay: true, grid: true);
-
-    void RequestRender(bool scene = false, bool selection = false, bool overlay = true, bool grid = false)
+    public void Refresh()
     {
-        if (scene) _sceneDirty = true;
+        RequestRender(selection: true, overlay: true, grid: true);
+        StartSceneRenderAsync();
+    }
+
+    void RequestRender(bool selection = false, bool overlay = true, bool grid = false)
+    {
         if (selection) _selDirty = true;
         if (overlay) _overlayDirty = true;
         if (grid) InvalidateVisual();
@@ -262,12 +275,6 @@ public sealed class CadCanvas : FrameworkElement
         _renderHooked = false;
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
 
-        if (_sceneDirty)
-        {
-            RenderScene();
-            _sceneDirty = false;
-            _selDirty = true;
-        }
         if (_selDirty)
         {
             RenderSelection();
@@ -280,36 +287,133 @@ public sealed class CadCanvas : FrameworkElement
         }
     }
 
-    void OnViewChanged(bool interactive)
+    void UpdateSceneTransformMatrix()
     {
-        if (!interactive || !_hasScene || _lastSceneMs <= 20)
+        if (!_hasScene || _sceneView.Scale <= 0)
         {
-            _viewDebounce.Stop();
             _sceneTransform.Matrix = Matrix.Identity;
-            RequestRender(scene: true, selection: true, overlay: true, grid: GridOn);
             return;
         }
-
         double k = View.Scale / _sceneView.Scale;
         double dx = View.Tx - _sceneView.Tx * k;
         double dy = View.Ty - _sceneView.Ty * k;
         _sceneTransform.Matrix = new Matrix(k, 0, 0, k, dx, dy);
+    }
 
-        long elapsed = Environment.TickCount64 - _lastSceneRenderTick;
-        if (k > 4.0 || k < 0.25 || (_panning && elapsed > 400 + 2 * _lastSceneMs))
+    void OnViewChanged(bool interactive)
+    {
+        UpdateSceneTransformMatrix();
+
+        if (!interactive || !_hasScene)
         {
             _viewDebounce.Stop();
-            RequestRender(scene: true, selection: true, overlay: true, grid: GridOn);
+            RequestRender(selection: !_hasScene, overlay: true, grid: GridOn);
+            StartSceneRenderAsync();
             return;
         }
 
-        _viewDebounce.Stop();
-        _viewDebounce.Start();
-        RequestRender(scene: false, selection: false, overlay: true, grid: GridOn);
+        // Trong lúc pan/zoom: KHÔNG BAO GIỜ chặn luồng UI!
+        // Luôn biến đổi ảnh WriteableBitmap trên GPU ở 60-120 FPS, chỉ vẽ lại ở nền.
+        if (_panning && !_renderInFlight && (Environment.TickCount64 - _lastSceneRenderTick) > 200)
+        {
+            _viewDebounce.Stop();
+            StartSceneRenderAsync();
+        }
+        else
+        {
+            _viewDebounce.Stop();
+            _viewDebounce.Start();
+        }
+
+        RequestRender(selection: false, overlay: true, grid: GridOn);
+    }
+
+    void StartSceneRenderAsync()
+    {
+        if (ActualWidth < 2 || ActualHeight < 2) return;
+
+        double dpi = 1.0;
+        try { dpi = Math.Clamp(VisualTreeHelper.GetDpi(this).DpiScaleX, 1.0, 2.0); } catch { }
+        int pxW = Math.Max(1, (int)Math.Ceiling(ActualWidth * dpi));
+        int pxH = Math.Max(1, (int)Math.Ceiling(ActualHeight * dpi));
+
+        int ver = Doc.Version;
+        if (_entitySnapshot == null || _entitySnapshotVer != ver || _entitySnapshot.Length != Doc.Entities.Count)
+        {
+            _entitySnapshot = Doc.Entities.ToArray();
+            _entitySnapshotVer = ver;
+        }
+
+        var entities = _entitySnapshot;
+        var spatial = Doc.Spatial;
+        var layers = CadRasterizer.SnapshotLayers(Doc, dpi);
+        var viewSnap = View;
+        var reuse = Interlocked.Exchange(ref _recyclePixels, null);
+
+        _renderCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _renderCts = cts;
+        int seq = ++_renderSeq;
+        _renderInFlight = true;
+
+        Task.Run(() =>
+        {
+            try
+            {
+                var res = CadRasterizer.Render(entities, spatial, layers, viewSnap, pxW, pxH, dpi, ver, reuse, cts.Token);
+                if (res == null || cts.IsCancellationRequested) return;
+                Dispatcher.BeginInvoke(DispatcherPriority.Render, () => ApplyRenderResult(res, seq));
+            }
+            catch { }
+        });
+    }
+
+    void ApplyRenderResult(CadRasterizer.RenderResult res, int seq)
+    {
+        if (seq == _renderSeq) _renderInFlight = false;
+        if (seq < _renderSeq)
+        {
+            // Kết quả đã cũ — thu hồi mảng điểm ảnh
+            _recyclePixels = res.Pixels;
+            return;
+        }
+
+        if (_bitmap == null || _bmpW != res.Width || _bmpH != res.Height || Math.Abs(_bmpDpi - res.DpiScale) > 0.01)
+        {
+            _bmpW = res.Width;
+            _bmpH = res.Height;
+            _bmpDpi = res.DpiScale;
+            _bitmap = new WriteableBitmap(_bmpW, _bmpH, 96.0 * _bmpDpi, 96.0 * _bmpDpi, PixelFormats.Pbgra32, null);
+            using var dc = _sceneVisual.RenderOpen();
+            dc.DrawImage(_bitmap, new Rect(0, 0, _bmpW / _bmpDpi, _bmpH / _bmpDpi));
+        }
+
+        _bitmap.WritePixels(new Int32Rect(0, 0, res.Width, res.Height), res.Pixels, res.Width * 4, 0);
+        _recyclePixels = res.Pixels;
+
+        // Vẽ các chữ đủ lớn (<= 600 chữ) bằng ClearType sắc nét
+        using (var tdc = _textVisual.RenderOpen())
+        {
+            if (_viewportClip != null) tdc.PushClip(_viewportClip);
+            var list = res.VisibleTexts;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var item = list[i];
+                item.Ent.Render(tdc, res.View, PenFor(item.Color, 0), null);
+            }
+            if (_viewportClip != null) tdc.Pop();
+        }
+
+        _sceneView = res.View;
+        _hasScene = true;
+        _lastSceneRenderTick = Environment.TickCount64;
+        UpdateSceneTransformMatrix();
+        RenderSelection();
     }
 
     void ResetView()
     {
+        _viewInitialized = true;
         View.Scale = 2;
         View.Tx = 60; View.Ty = Math.Max(200, ActualHeight - 60);
         OnViewChanged(interactive: false);
@@ -331,26 +435,6 @@ public sealed class CadCanvas : FrameworkElement
         {
             p = MkPen(c, 1.15);
             _penCache[c] = p;
-        }
-        return p;
-    }
-
-    Pen BatchPenFor(Color c, double lw)
-    {
-        if (lw > 0)
-        {
-            int keyW = (int)Math.Round(Math.Clamp(lw * 4, 1.2, 8) * 10);
-            if (!_batchLwPenCache.TryGetValue((c, keyW), out var pp))
-            {
-                pp = MkBatchPen(c, keyW / 10.0);
-                _batchLwPenCache[(c, keyW)] = pp;
-            }
-            return pp;
-        }
-        if (!_batchPenCache.TryGetValue(c, out var p))
-        {
-            p = MkBatchPen(c, 1.15);
-            _batchPenCache[c] = p;
         }
         return p;
     }
@@ -556,6 +640,12 @@ public sealed class CadCanvas : FrameworkElement
     // =============================== Khung nhìn ===============================
     public void ZoomExtents()
     {
+        if (ActualWidth < 10 || ActualHeight < 10)
+        {
+            _viewInitialized = true;
+            _pendingZoomExtents = true;
+            return;
+        }
         var r = Doc.Extents();
         if (r.IsEmpty) { ResetView(); return; }
         ZoomToRect(r);
@@ -563,6 +653,7 @@ public sealed class CadCanvas : FrameworkElement
 
     public void ZoomToRect(Rect r)
     {
+        _viewInitialized = true;
         double w = Math.Max(ActualWidth, 200), h = Math.Max(ActualHeight, 200);
         if (r.Width < 1e-9 && r.Height < 1e-9) r.Inflate(10, 10);
         double s = Math.Min((w - 40) / Math.Max(r.Width, 1e-9), (h - 40) / Math.Max(r.Height, 1e-9));
@@ -675,10 +766,8 @@ public sealed class CadCanvas : FrameworkElement
             _panning = false;
             ReleaseMouseCapture();
             _viewDebounce.Stop();
-            if (!_sceneTransform.Matrix.IsIdentity)
-                RequestRender(scene: true, selection: true, overlay: true, grid: GridOn);
-            else
-                RequestRender(overlay: true);
+            StartSceneRenderAsync();
+            RequestRender(overlay: true, grid: GridOn);
             e.Handled = true;
             return;
         }
@@ -803,7 +892,6 @@ public sealed class CadCanvas : FrameworkElement
             }
         }
 
-        // Giao điểm (Intersection) giữa các đoạn gần con trỏ
         if (Osnap.HasFlag(OsnapFlags.Intersection) && nearbySegs.Count >= 2)
         {
             for (int i = 0; i < nearbySegs.Count; i++)
@@ -820,7 +908,6 @@ public sealed class CadCanvas : FrameworkElement
             }
         }
 
-        // Vuông góc (Perpendicular) từ điểm cuối cùng (LastPoint) xuống đoạn gần con trỏ
         if (Osnap.HasFlag(OsnapFlags.Perpendicular) && LastPoint.HasValue && nearbySegs.Count > 0)
         {
             foreach (var (a, b) in nearbySegs)
@@ -834,7 +921,6 @@ public sealed class CadCanvas : FrameworkElement
             }
         }
 
-        // Bắt điểm vào đỉnh tạm của lệnh đang vẽ
         if (ActiveCommand != null && Osnap.HasFlag(OsnapFlags.End))
         {
             foreach (var p in ActiveCommand.TempSnapPoints())
@@ -844,7 +930,6 @@ public sealed class CadCanvas : FrameworkElement
             }
         }
 
-        // Điểm gần nhất (Nearest) — ưu tiên thấp nhất, chỉ dùng nếu không có điểm bắt chính xác nào khác
         if (!best.HasValue && Osnap.HasFlag(OsnapFlags.Nearest) && nearbySegs.Count > 0)
         {
             foreach (var (a, b) in nearbySegs)
@@ -885,146 +970,39 @@ public sealed class CadCanvas : FrameworkElement
         if (GridOn) DrawGrid(dc, rect);
     }
 
-    // =============================== Vẽ bản vẽ chính (Batched + Cached) ===============================
-    void RenderScene()
-    {
-        var sw = Stopwatch.StartNew();
-        var vis = new Rect(View.ToWorld(new Point(0, ActualHeight)), View.ToWorld(new Point(ActualWidth, 0)));
-        double pad = 2 / View.Scale;
-        vis.Inflate(pad, pad);
-        double minWorldSize = 0.5 / View.Scale; // LOD: bỏ qua chi tiết siêu nhỏ < 0.5px khi phóng xa
-
-        _hatches.Clear();
-        _texts.Clear();
-
-        var ents = Doc.Entities;
-        bool all = Doc.Spatial.QueryRect(vis, _queryIndices, sortResults: false);
-        int count = all ? ents.Count : _queryIndices.Count;
-
-        for (int k = 0; k < count; k++)
-        {
-            var e = all ? ents[k] : ents[_queryIndices[k]];
-            var layer = Doc.GetLayer(e.Layer);
-            if (layer != null && !layer.IsShown) continue;
-            var b = e.Bounds;
-            if (b.IsEmpty || !vis.IntersectsWith(b)) continue;
-            if (e is not PointEnt && b.Width < minWorldSize && b.Height < minWorldSize) continue;
-
-            if (e is HatchEnt h)
-            {
-                _hatches.Add(h);
-                continue;
-            }
-            if (e is TextEnt t)
-            {
-                _texts.Add(t);
-                continue;
-            }
-
-            var col = e.Color ?? layer?.Color ?? Colors.White;
-            double lw = e.LineWeight > 0 ? e.LineWeight : (layer?.LineWeight ?? 0);
-            var pen = BatchPenFor(col, lw);
-            if (!_penBuckets.TryGetValue(pen, out var bucket))
-            {
-                bucket = new List<Entity>(64);
-                _penBuckets[pen] = bucket;
-            }
-            bucket.Add(e);
-        }
-
-        using (var dc = _scene.RenderOpen())
-        {
-            if (_viewportClip != null) dc.PushClip(_viewportClip);
-
-            // 1. Vẽ Hatch trước (lớp nền)
-            for (int i = 0; i < _hatches.Count; i++)
-            {
-                var h = _hatches[i];
-                var col = Doc.ColorOf(h);
-                h.Render(dc, View, PenFor(col, 0), null);
-            }
-
-            // 2. Vẽ gộp tất cả nét (Line/Polyline/Circle/Arc/Point) theo từng bút vào 1 StreamGeometry
-            foreach (var kv in _penBuckets)
-            {
-                var list = kv.Value;
-                if (list.Count == 0) continue;
-                var pen = kv.Key;
-                var g = new StreamGeometry();
-                List<Entity> fallback = null;
-                using (var ctx = g.Open())
-                {
-                    for (int i = 0; i < list.Count; i++)
-                    {
-                        var en = list[i];
-                        if (!en.AppendTo(ctx, View))
-                        {
-                            fallback ??= new List<Entity>();
-                            fallback.Add(en);
-                        }
-                    }
-                }
-                g.Freeze();
-                dc.DrawGeometry(null, pen, g);
-                if (fallback != null)
-                {
-                    for (int i = 0; i < fallback.Count; i++)
-                        fallback[i].Render(dc, View, pen, null);
-                }
-                list.Clear();
-            }
-
-            // 3. Vẽ văn bản sau cùng (luôn nổi rõ trên nét)
-            for (int i = 0; i < _texts.Count; i++)
-            {
-                var t = _texts[i];
-                var col = Doc.ColorOf(t);
-                t.Render(dc, View, PenFor(col, 0), null);
-            }
-
-            if (_viewportClip != null) dc.Pop();
-        }
-
-        _hatches.Clear();
-        _texts.Clear();
-
-        _sceneView = View;
-        _hasScene = true;
-        _sceneTransform.Matrix = Matrix.Identity;
-        _lastSceneMs = sw.Elapsed.TotalMilliseconds;
-        _lastSceneRenderTick = Environment.TickCount64;
-    }
-
     // =============================== Vẽ vùng chọn ===============================
     void RenderSelection()
     {
         using var dc = _selVisual.RenderOpen();
         if (Selection.Count == 0) return;
 
-        var vis = new Rect(View.ToWorld(new Point(0, ActualHeight)), View.ToWorld(new Point(ActualWidth, 0)));
-        double pad = 8 / View.Scale;
+        var v = _hasScene ? _sceneView : View;
+        var vis = new Rect(v.ToWorld(new Point(0, ActualHeight)), v.ToWorld(new Point(ActualWidth, 0)));
+        double pad = 8 / v.Scale;
         vis.Inflate(pad, pad);
 
         int grips = 0;
+        int drawn = 0;
         foreach (var e in Selection)
         {
             if (!Doc.IsVisible(e)) continue;
             var b = e.Bounds;
             if (!b.IsEmpty && !vis.IntersectsWith(b)) continue;
             var col = Doc.ColorOf(e);
-            e.Render(dc, View, SelPenFor(col), null);
+            if (++drawn <= 2000)
+                e.Render(dc, v, SelPenFor(col), null);
             if (grips < 400)
                 foreach (var sp in e.SnapPoints())
                 {
                     if (sp.Kind == SnapKind.Mid) continue;
-                    var s = View.ToScreen(sp.P);
+                    var s = v.ToScreen(sp.P);
                     dc.DrawRectangle(GripBrush, null, new Rect(s.X - 3.5, s.Y - 3.5, 7, 7));
                     if (++grips >= 400) break;
                 }
         }
     }
 
-    // =============================== Vẽ lớp tương tác 60 FPS ===============================
+    // =============================== Vẽ lớp tương tác 60-120 FPS ===============================
     void RenderOverlay()
     {
         using var dc = _overlay.RenderOpen();
@@ -1032,7 +1010,6 @@ public sealed class CadCanvas : FrameworkElement
         if (_hover != null && !Selection.Contains(_hover))
             _hover.Render(dc, View, PenFor(Doc.ColorOf(_hover), 0.6), null);
 
-        // Đường gióng Polar Tracking (F10)
         if (_polarAngleDeg.HasValue && LastPoint.HasValue && ActiveCommand != null && !ActiveCommand.SelectPhase)
         {
             var p0 = View.ToScreen(LastPoint.Value);

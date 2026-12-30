@@ -96,7 +96,9 @@ public static class CadFileService
     static CadDoc LoadDwgResilient(string path)
     {
         var cfg = new DwgReaderConfiguration { Failsafe = true, ReadSummaryInfo = false };
-        using var reader = new DwgReader(path);
+        byte[] raw = File.ReadAllBytes(path);
+        using var ms = new MemoryStream(raw, writable: false);
+        using var reader = new DwgReader(ms);
         reader.Configuration = cfg;
         try
         {
@@ -264,10 +266,12 @@ public static class CadFileService
 
     static CadDoc LoadDxfResilient(string path)
     {
+        byte[] raw = File.ReadAllBytes(path);
         try
         {
             var cfg = new DxfReaderConfiguration { Failsafe = true, CreateDefaults = false };
-            var src = DxfReader.Read(path, cfg);
+            using var ms = new MemoryStream(raw, writable: false);
+            var src = DxfReader.Read(ms, cfg);
             return ConvertAcadDocument(src, path, isDwg: false);
         }
         catch
@@ -282,7 +286,8 @@ public static class CadFileService
             catch
             {
                 // Dự phòng 2: đọc trực tiếp phần ENTITIES bằng ACadSharp (bỏ qua lỗi trùng bảng *Paper_Space)
-                using var reader = new DxfReader(path);
+                using var ms2 = new MemoryStream(raw, writable: false);
+                using var reader = new DxfReader(ms2);
                 reader.Configuration = new DxfReaderConfiguration { Failsafe = true };
                 var ents = reader.ReadEntities();
                 var doc = new CadDoc { FilePath = path, OriginalIsDwg = false, OriginalVersion = ACadVersion.AC1027 };
@@ -303,6 +308,51 @@ public static class CadFileService
         if (!string.IsNullOrWhiteSpace(style.Filename)) return style.Filename;
         if (!string.IsNullOrWhiteSpace(style.Name)) return style.Name;
         return "Arial";
+    }
+
+    readonly struct Affine2D
+    {
+        public readonly double M11, M12, M21, M22, Tx, Ty;
+        public readonly bool IsIdentity;
+
+        public static readonly Affine2D Identity = new(1, 0, 0, 1, 0, 0, true);
+
+        public Affine2D(double m11, double m12, double m21, double m22, double tx, double ty, bool id = false)
+        {
+            M11 = m11; M12 = m12; M21 = m21; M22 = m22; Tx = tx; Ty = ty; IsIdentity = id;
+        }
+
+        public Point Apply(double x, double y) => IsIdentity ? new Point(x, y) : new Point(M11 * x + M12 * y + Tx, M21 * x + M22 * y + Ty);
+        public Point Apply(Point p) => IsIdentity ? p : new Point(M11 * p.X + M12 * p.Y + Tx, M21 * p.X + M22 * p.Y + Ty);
+        public double ScaleFactor => IsIdentity ? 1.0 : Math.Sqrt(0.5 * (M11 * M11 + M21 * M21 + M12 * M12 + M22 * M22));
+        public double RotationDeg => IsIdentity ? 0.0 : Math.Atan2(M21, M11) * 180.0 / Math.PI;
+        public bool IsMirrored => !IsIdentity && (M11 * M22 - M12 * M21) < 0;
+
+        public static Affine2D FromInsert(Insert ins)
+        {
+            double c = Math.Cos(ins.Rotation), s = Math.Sin(ins.Rotation);
+            double sx = ins.XScale, sy = ins.YScale;
+            double m11 = c * sx, m12 = -s * sy;
+            double m21 = s * sx, m22 = c * sy;
+            double ox = ins.Block?.BlockEntity?.BasePoint.X ?? 0, oy = ins.Block?.BlockEntity?.BasePoint.Y ?? 0;
+            double tx = ins.InsertPoint.X - (m11 * ox + m12 * oy);
+            double ty = ins.InsertPoint.Y - (m21 * ox + m22 * oy);
+            return new Affine2D(m11, m12, m21, m22, tx, ty, false);
+        }
+
+        public Affine2D Multiply(Affine2D inner)
+        {
+            if (IsIdentity) return inner;
+            if (inner.IsIdentity) return this;
+            return new Affine2D(
+                M11 * inner.M11 + M12 * inner.M21,
+                M11 * inner.M12 + M12 * inner.M22,
+                M21 * inner.M11 + M22 * inner.M21,
+                M21 * inner.M12 + M22 * inner.M22,
+                M11 * inner.Tx + M12 * inner.Ty + Tx,
+                M21 * inner.Tx + M22 * inner.Ty + Ty,
+                false);
+        }
     }
 
     static List<Point> ExpandBulgedPolyline(List<(Point P, double Bulge)> verts, bool closed)
@@ -346,6 +396,9 @@ public static class CadFileService
     }
 
     static void ImportEntity(ACadSharp.Entities.Entity e, CadDoc doc, string overrideLayer, Color? overrideColor, int depth)
+        => ImportEntity(e, doc, overrideLayer, overrideColor, depth, Affine2D.Identity);
+
+    static void ImportEntity(ACadSharp.Entities.Entity e, CadDoc doc, string overrideLayer, Color? overrideColor, int depth, Affine2D xf)
     {
         if (depth > 8 || e.IsInvisible) return;
         string layerName = overrideLayer ?? e.Layer?.Name ?? "0";
@@ -362,45 +415,99 @@ public static class CadFileService
         switch (e)
         {
             case Line ln:
-                Add(new LineEnt(new Point(ln.StartPoint.X, ln.StartPoint.Y), new Point(ln.EndPoint.X, ln.EndPoint.Y)));
+                Add(new LineEnt(xf.Apply(ln.StartPoint.X, ln.StartPoint.Y), xf.Apply(ln.EndPoint.X, ln.EndPoint.Y)));
                 break;
 
             case LwPolyline lw:
-                if (lw.Vertices.Count >= 2)
+            {
+                var verts = lw.Vertices;
+                int n = verts.Count;
+                if (n < 2) break;
+                bool hasBulge = false;
+                for (int i = 0; i < n; i++) if (Math.Abs(verts[i].Bulge) > 1e-6) { hasBulge = true; break; }
+                List<Point> pts;
+                if (!hasBulge)
                 {
-                    var pts = ExpandBulgedPolyline(lw.Vertices.Select(v => (new Point(v.Location.X, v.Location.Y), v.Bulge)).ToList(), lw.IsClosed);
-                    Add(new PolylineEnt(pts, lw.IsClosed));
+                    pts = new List<Point>(n);
+                    for (int i = 0; i < n; i++) pts.Add(xf.Apply(verts[i].Location.X, verts[i].Location.Y));
                 }
+                else
+                {
+                    var tmp = new List<(Point, double)>(n);
+                    for (int i = 0; i < n; i++) tmp.Add((new Point(verts[i].Location.X, verts[i].Location.Y), verts[i].Bulge));
+                    pts = ExpandBulgedPolyline(tmp, lw.IsClosed);
+                    if (!xf.IsIdentity) for (int i = 0; i < pts.Count; i++) pts[i] = xf.Apply(pts[i]);
+                }
+                Add(new PolylineEnt { Points = pts, Closed = lw.IsClosed });
                 break;
+            }
 
             case Polyline2D p2:
-                if (p2.Vertices.Count >= 2)
+            {
+                var verts = p2.Vertices;
+                int n = verts.Count;
+                if (n < 2) break;
+                bool hasBulge = false;
+                for (int i = 0; i < n; i++) if (Math.Abs(verts[i].Bulge) > 1e-6) { hasBulge = true; break; }
+                List<Point> pts;
+                if (!hasBulge)
                 {
-                    var pts = ExpandBulgedPolyline(p2.Vertices.Select(v => (new Point(v.Location.X, v.Location.Y), v.Bulge)).ToList(), p2.IsClosed);
-                    Add(new PolylineEnt(pts, p2.IsClosed));
+                    pts = new List<Point>(n);
+                    for (int i = 0; i < n; i++) pts.Add(xf.Apply(verts[i].Location.X, verts[i].Location.Y));
                 }
+                else
+                {
+                    var tmp = new List<(Point, double)>(n);
+                    for (int i = 0; i < n; i++) tmp.Add((new Point(verts[i].Location.X, verts[i].Location.Y), verts[i].Bulge));
+                    pts = ExpandBulgedPolyline(tmp, p2.IsClosed);
+                    if (!xf.IsIdentity) for (int i = 0; i < pts.Count; i++) pts[i] = xf.Apply(pts[i]);
+                }
+                Add(new PolylineEnt { Points = pts, Closed = p2.IsClosed });
                 break;
+            }
 
             case Polyline3D p3:
-                if (p3.Vertices.Count >= 2)
-                    Add(new PolylineEnt(p3.Vertices.Select(v => new Point(v.Location.X, v.Location.Y)), p3.IsClosed));
+            {
+                var verts = p3.Vertices;
+                int n = verts.Count;
+                if (n < 2) break;
+                var pts = new List<Point>(n);
+                for (int i = 0; i < n; i++) pts.Add(xf.Apply(verts[i].Location.X, verts[i].Location.Y));
+                Add(new PolylineEnt { Points = pts, Closed = p3.IsClosed });
                 break;
+            }
 
             case Arc arc:
-                Add(new ArcEnt(new Point(arc.Center.X, arc.Center.Y), arc.Radius,
-                    arc.StartAngle * 180.0 / Math.PI, arc.EndAngle * 180.0 / Math.PI));
+            {
+                var ctr = xf.Apply(arc.Center.X, arc.Center.Y);
+                double r = arc.Radius * xf.ScaleFactor;
+                double a0 = arc.StartAngle * 180.0 / Math.PI;
+                double a1 = arc.EndAngle * 180.0 / Math.PI;
+                if (!xf.IsIdentity)
+                {
+                    var sp = xf.Apply(Geo2.Polar(new Point(arc.Center.X, arc.Center.Y), arc.Radius, a0));
+                    var ep = xf.Apply(Geo2.Polar(new Point(arc.Center.X, arc.Center.Y), arc.Radius, a1));
+                    if (xf.IsMirrored) { a0 = Geo2.AngleDeg(ctr, ep); a1 = Geo2.AngleDeg(ctr, sp); }
+                    else { a0 = Geo2.AngleDeg(ctr, sp); a1 = Geo2.AngleDeg(ctr, ep); }
+                }
+                Add(new ArcEnt(ctr, r, a0, a1));
                 break;
+            }
 
             case Circle ci:
-                Add(new CircleEnt(new Point(ci.Center.X, ci.Center.Y), ci.Radius));
+                Add(new CircleEnt(xf.Apply(ci.Center.X, ci.Center.Y), ci.Radius * xf.ScaleFactor));
                 break;
 
             case Ellipse el:
                 try
                 {
-                    var pts = el.PolygonalVertexes(48);
-                    if (pts.Count >= 2)
-                        Add(new PolylineEnt(pts.Select(p => new Point(p.X, p.Y)), el.IsFullEllipse));
+                    var rawPts = el.PolygonalVertexes(36);
+                    if (rawPts.Count >= 2)
+                    {
+                        var pts = new List<Point>(rawPts.Count);
+                        for (int i = 0; i < rawPts.Count; i++) pts.Add(xf.Apply(rawPts[i].X, rawPts[i].Y));
+                        Add(new PolylineEnt { Points = pts, Closed = el.IsFullEllipse });
+                    }
                 }
                 catch { }
                 break;
@@ -408,9 +515,13 @@ public static class CadFileService
             case Spline sp:
                 try
                 {
-                    var pts = sp.PolygonalVertexes(32);
-                    if (pts.Count >= 2)
-                        Add(new PolylineEnt(pts.Select(p => new Point(p.X, p.Y)), sp.IsClosed));
+                    var rawPts = sp.PolygonalVertexes(24);
+                    if (rawPts.Count >= 2)
+                    {
+                        var pts = new List<Point>(rawPts.Count);
+                        for (int i = 0; i < rawPts.Count; i++) pts.Add(xf.Apply(rawPts[i].X, rawPts[i].Y));
+                        Add(new PolylineEnt { Points = pts, Closed = sp.IsClosed });
+                    }
                 }
                 catch { }
                 break;
@@ -419,15 +530,16 @@ public static class CadFileService
                 if (!string.IsNullOrEmpty(tx.Value))
                 {
                     var pt = tx.HorizontalAlignment != TextHorizontalAlignment.Left && (Math.Abs(tx.AlignmentPoint.X) > 1e-9 || Math.Abs(tx.AlignmentPoint.Y) > 1e-9)
-                        ? new Point(tx.AlignmentPoint.X, tx.AlignmentPoint.Y)
-                        : new Point(tx.InsertPoint.X, tx.InsertPoint.Y);
+                        ? xf.Apply(tx.AlignmentPoint.X, tx.AlignmentPoint.Y)
+                        : xf.Apply(tx.InsertPoint.X, tx.InsertPoint.Y);
                     var align = tx.HorizontalAlignment switch
                     {
                         TextHorizontalAlignment.Center or TextHorizontalAlignment.Middle => TextAlign.Center,
                         TextHorizontalAlignment.Right => TextAlign.Right,
                         _ => TextAlign.Left
                     };
-                    Add(new TextEnt(pt, tx.Value, Math.Max(0.01, tx.Height), tx.Rotation * 180.0 / Math.PI)
+                    Add(new TextEnt(pt, tx.Value, Math.Max(0.01, tx.Height * xf.ScaleFactor),
+                        Geo2.NormDeg(tx.Rotation * 180.0 / Math.PI + xf.RotationDeg))
                     {
                         Align = align,
                         FontName = ResolveFontName(tx.Style)
@@ -439,9 +551,10 @@ public static class CadFileService
                 var plain = mtx.PlainText;
                 if (!string.IsNullOrEmpty(plain))
                 {
-                    Add(new TextEnt(new Point(mtx.InsertPoint.X, mtx.InsertPoint.Y),
+                    Add(new TextEnt(xf.Apply(mtx.InsertPoint.X, mtx.InsertPoint.Y),
                         plain.Replace("\r\n", " ").Replace("\n", " "),
-                        Math.Max(0.01, mtx.Height), mtx.Rotation * 180.0 / Math.PI)
+                        Math.Max(0.01, mtx.Height * xf.ScaleFactor),
+                        Geo2.NormDeg(mtx.Rotation * 180.0 / Math.PI + xf.RotationDeg))
                     {
                         FontName = ResolveFontName(mtx.Style)
                     });
@@ -449,28 +562,42 @@ public static class CadFileService
                 break;
 
             case ACadSharp.Entities.Point pt:
-                Add(new PointEnt(new Point(pt.Location.X, pt.Location.Y)));
+                Add(new PointEnt(xf.Apply(pt.Location.X, pt.Location.Y)));
                 break;
 
             case Solid sol:
-                var spts = new List<Point>
+                var spts = new List<Point>(4)
                 {
-                    new(sol.FirstCorner.X, sol.FirstCorner.Y),
-                    new(sol.SecondCorner.X, sol.SecondCorner.Y),
-                    new(sol.FourthCorner.X, sol.FourthCorner.Y),
-                    new(sol.ThirdCorner.X, sol.ThirdCorner.Y)
+                    xf.Apply(sol.FirstCorner.X, sol.FirstCorner.Y),
+                    xf.Apply(sol.SecondCorner.X, sol.SecondCorner.Y),
+                    xf.Apply(sol.FourthCorner.X, sol.FourthCorner.Y),
+                    xf.Apply(sol.ThirdCorner.X, sol.ThirdCorner.Y)
                 };
-                Add(new HatchEnt(new[] { spts }) { Opacity = 0.7 });
+                Add(new HatchEnt { Loops = new List<List<Point>> { spts }, Opacity = 0.7 });
                 break;
 
             case Insert ins:
                 try
                 {
-                    foreach (var sub in ins.Explode())
+                    if (ins.Block?.Entities != null && ins.RowCount <= 1 && ins.ColumnCount <= 1)
                     {
-                        string subLayer = string.Equals(sub.Layer?.Name, "0", StringComparison.OrdinalIgnoreCase) ? layerName : sub.Layer?.Name;
-                        var subCol = sub.Color.IsByBlock ? col : EntityColor(sub);
-                        ImportEntity(sub, doc, subLayer, subCol, depth + 1);
+                        // Biến đổi trực tiếp bằng ma trận 2D — tránh Explode() nhân bản toàn bộ đối tượng ACadSharp
+                        var childXf = xf.Multiply(Affine2D.FromInsert(ins));
+                        foreach (var sub in ins.Block.Entities)
+                        {
+                            string subLayer = string.Equals(sub.Layer?.Name, "0", StringComparison.OrdinalIgnoreCase) ? layerName : sub.Layer?.Name;
+                            var subCol = sub.Color.IsByBlock ? col : EntityColor(sub);
+                            ImportEntity(sub, doc, subLayer, subCol, depth + 1, childXf);
+                        }
+                    }
+                    else
+                    {
+                        foreach (var sub in ins.Explode())
+                        {
+                            string subLayer = string.Equals(sub.Layer?.Name, "0", StringComparison.OrdinalIgnoreCase) ? layerName : sub.Layer?.Name;
+                            var subCol = sub.Color.IsByBlock ? col : EntityColor(sub);
+                            ImportEntity(sub, doc, subLayer, subCol, depth + 1, xf);
+                        }
                     }
                 }
                 catch { }
@@ -485,12 +612,12 @@ public static class CadFileService
                     {
                         if (edge is Hatch.BoundaryPath.Line hl)
                         {
-                            if (pts.Count == 0) pts.Add(new Point(hl.Start.X, hl.Start.Y));
-                            pts.Add(new Point(hl.End.X, hl.End.Y));
+                            if (pts.Count == 0) pts.Add(xf.Apply(hl.Start.X, hl.Start.Y));
+                            pts.Add(xf.Apply(hl.End.X, hl.End.Y));
                         }
                         else if (edge is Hatch.BoundaryPath.Polyline hp)
                         {
-                            foreach (var v in hp.Vertices) pts.Add(new Point(v.X, v.Y));
+                            foreach (var v in hp.Vertices) pts.Add(xf.Apply(v.X, v.Y));
                         }
                         else if (edge is Hatch.BoundaryPath.Arc ha)
                         {
@@ -499,13 +626,14 @@ public static class CadFileService
                             double sweep = Geo2.NormDeg(a1 - a0);
                             if (sweep == 0) sweep = 360;
                             int seg = Math.Max(8, (int)(sweep / 10));
+                            var hc = new Point(ha.Center.X, ha.Center.Y);
                             for (int i = 0; i <= seg; i++)
-                                pts.Add(Geo2.Polar(new Point(ha.Center.X, ha.Center.Y), ha.Radius, a0 + sweep * i / seg));
+                                pts.Add(xf.Apply(Geo2.Polar(hc, ha.Radius, a0 + sweep * i / seg)));
                         }
                     }
                     if (pts.Count >= 3) loops.Add(pts);
                 }
-                if (loops.Count > 0) Add(new HatchEnt(loops));
+                if (loops.Count > 0) Add(new HatchEnt { Loops = loops });
                 break;
         }
     }
