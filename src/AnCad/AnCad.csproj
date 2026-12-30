@@ -10,7 +10,7 @@
     <AssemblyName Condition="'$(EnableMcp)' == 'true'">AnCad_AI_MCP</AssemblyName>
     <AssemblyName Condition="'$(EnableMcp)' != 'true'">AnCad_Standard</AssemblyName>
     <RootNamespace>AnCad</RootNamespace>
-    <Version>1.3.5</Version>
+    <Version>1.3.6</Version>
     <Product Condition="'$(EnableMcp)' == 'true'">AnCAD (AI &amp; MCP Edition)</Product>
     <Product Condition="'$(EnableMcp)' != 'true'">AnCAD (Standard Edition)</Product>
     <Company>AnCAD</Company>

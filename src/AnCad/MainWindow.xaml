@@ -513,7 +513,7 @@
                     </Button>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock x:Name="TbAppNameInfo" Text="Phần mềm: AnCAD" FontWeight="Bold" FontSize="14"/>
-                        <TextBlock Text="Phiên bản: 1.3.5" Foreground="#CFD6E4" Margin="0,3,0,0" FontSize="12.5"/>
+                        <TextBlock Text="Phiên bản: 1.3.6" Foreground="#CFD6E4" Margin="0,3,0,0" FontSize="12.5"/>
                         <TextBlock Text="Ngày cập nhật: 30/12/2026" Foreground="{StaticResource FgMuted}" Margin="0,3,0,0" FontSize="12"/>
                     </StackPanel>
                 </StackPanel>

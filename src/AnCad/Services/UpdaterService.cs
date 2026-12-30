@@ -82,29 +82,15 @@ public static class UpdaterService
 
         if (pendingExePath != null)
         {
-            string targetExe = Path.Combine(appDir, currentExeName);
-            string scriptPath = Path.Combine(appDir, "Updates", "_apply_update.cmd");
-            string script =
-                "@echo off\r\n" +
-                "timeout /t 2 /nobreak >nul\r\n" +
-                $"copy /y \"{pendingExePath}\" \"{targetExe}\" >nul\r\n" +
-                $"start \"\" \"{targetExe}\"\r\n" +
-                "del \"%~f0\"\r\n";
-            File.WriteAllText(scriptPath, script, Encoding.ASCII);
-
-            Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{scriptPath}\"")
-            {
-                CreateNoWindow = true,
-                UseShellExecute = false
-            });
-
+            var ex = InstallExe(pendingExePath, currentExeName);
+            if (!ex.Success) return ex;
             return new UpdateApplyResult
             {
                 Success = true,
                 RequiresRestart = true,
                 UpdatedFilesCount = updated,
                 SkippedMcpFilesCount = skippedMcp,
-                Message = $"Đã chuẩn bị cập nhật {updated} tệp (đã lọc bỏ {skippedMcp} thành phần MCP). Phần mềm sẽ tự khởi động lại để hoàn tất."
+                Message = $"Đã cập nhật {updated} tệp (đã lọc bỏ {skippedMcp} thành phần MCP). Phần mềm sẽ tự khởi động lại sang phiên bản mới."
             };
         }
 
@@ -129,6 +115,140 @@ public static class UpdaterService
             Message = $"Đã cập nhật thành công {updated} tệp (Plugins / Fonts)" +
                       (skippedMcp > 0 ? $" và tự động bỏ qua {skippedMcp} thành phần MCP." : ".")
         };
+    }
+
+    static string _restartExe;
+    static bool _exitHooked;
+
+    /// <summary>
+    /// Thay thế tệp .exe đang chạy bằng bản mới NGAY LẬP TỨC (không cần script nền):
+    /// Windows cho phép đổi tên tệp .exe đang chạy → đổi thành *.old, chép bản mới vào đúng tên cũ,
+    /// rồi khởi động bản mới khi ứng dụng thoát. Nếu thư mục không có quyền ghi (vd. Program Files)
+    /// thì chạy script có quyền quản trị (UAC) để chép đè sau khi tiến trình cũ thoát hẳn.
+    /// </summary>
+    public static UpdateApplyResult InstallExe(string newExePath, string fallbackExeName)
+    {
+        string appDir = AppContext.BaseDirectory;
+        string runningExe = Environment.ProcessPath;
+        string targetExe = (!string.IsNullOrEmpty(runningExe) && runningExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            ? runningExe
+            : Path.Combine(appDir, fallbackExeName);
+        string oldExe = targetExe + ".old";
+
+        try
+        {
+            try { if (File.Exists(oldExe)) File.Delete(oldExe); }
+            catch { oldExe = targetExe + "." + DateTime.Now.ToString("yyyyMMddHHmmss") + ".old"; }
+
+            bool moved = false;
+            if (File.Exists(targetExe)) { File.Move(targetExe, oldExe); moved = true; }
+            try
+            {
+                File.Copy(newExePath, targetExe, true);
+            }
+            catch
+            {
+                if (moved) { try { File.Move(oldExe, targetExe); } catch { } }
+                throw;
+            }
+            try { File.Delete(newExePath); } catch { }
+            ScheduleRestart(targetExe);
+            return new UpdateApplyResult { Success = true, RequiresRestart = true, UpdatedFilesCount = 1,
+                Message = $"Đã cài bản mới vào {Path.GetFileName(targetExe)}. Phần mềm sẽ tự khởi động lại." };
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException)
+        {
+            // Fallback: script chạy với quyền quản trị, chờ tiến trình cũ thoát rồi chép đè.
+            try
+            {
+                string scriptDir = Path.Combine(Path.GetTempPath(), "AnCadUpdate");
+                Directory.CreateDirectory(scriptDir);
+                string staged = Path.Combine(scriptDir, Path.GetFileName(targetExe));
+                File.Copy(newExePath, staged, true);
+                string scriptPath = Path.Combine(scriptDir, "apply_update.cmd");
+                int pid = Environment.ProcessId;
+                string script =
+                    "@echo off\r\n" +
+                    "chcp 65001 >nul\r\n" +
+                    ":wait\r\n" +
+                    $"tasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n" +
+                    "set n=0\r\n" +
+                    ":retry\r\n" +
+                    $"copy /y \"{staged}\" \"{targetExe}\" >nul 2>&1 && goto done\r\n" +
+                    "set /a n+=1\r\n" +
+                    "if %n% GEQ 30 goto done\r\n" +
+                    "ping -n 2 127.0.0.1 >nul\r\n" +
+                    "goto retry\r\n" +
+                    ":done\r\n" +
+                    $"start \"\" \"{targetExe}\"\r\n" +
+                    "del \"%~f0\"\r\n";
+                File.WriteAllText(scriptPath, script, new UTF8Encoding(false));
+                Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{scriptPath}\"")
+                {
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    WorkingDirectory = scriptDir
+                });
+                return new UpdateApplyResult { Success = true, RequiresRestart = true, UpdatedFilesCount = 1,
+                    Message = "Đã tải bản mới. Phần mềm sẽ đóng, cài đặt (cần quyền quản trị) và tự mở lại." };
+            }
+            catch (Exception ex2)
+            {
+                return new UpdateApplyResult { Success = false,
+                    Message = "Không thể ghi đè tệp chương trình (" + ex.Message + " / " + ex2.Message +
+                              ").\nHãy chạy AnCAD bằng quyền Administrator hoặc đặt phần mềm ở thư mục có quyền ghi (vd. Desktop, D:\\AnCAD)." };
+            }
+        }
+    }
+
+    /// <summary>Khởi động bản mới ngay khi ứng dụng hiện tại thoát.</summary>
+    static void ScheduleRestart(string exe)
+    {
+        _restartExe = exe;
+        if (_exitHooked) return;
+        _exitHooked = true;
+        void Launch()
+        {
+            var p = _restartExe; _restartExe = null;
+            if (string.IsNullOrEmpty(p) || !File.Exists(p)) return;
+            try
+            {
+                Process.Start(new ProcessStartInfo(p) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(p) ?? "" });
+            }
+            catch { }
+        }
+        var app = System.Windows.Application.Current;
+        if (app != null) app.Exit += (_, _) => Launch();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => Launch();
+    }
+
+    /// <summary>Dọn các tệp *.old còn sót lại sau khi cập nhật (chạy nền khi khởi động).</summary>
+    public static void CleanupOldFilesInBackground()
+    {
+        Task.Run(async () =>
+        {
+            await Task.Delay(3000);
+            string dir = AppContext.BaseDirectory;
+            for (int attempt = 0; attempt < 10; attempt++)
+            {
+                bool left = false;
+                try
+                {
+                    foreach (var f in Directory.EnumerateFiles(dir, "*.old"))
+                    {
+                        try { File.Delete(f); } catch { left = true; }
+                    }
+                    string dl = Path.Combine(dir, "Updates", "_download");
+                    if (Directory.Exists(dl))
+                        foreach (var f in Directory.EnumerateFiles(dl, "*.exe"))
+                            try { File.Delete(f); } catch { }
+                }
+                catch { }
+                if (!left) break;
+                await Task.Delay(3000);
+            }
+        });
     }
 
     public static string ReadZipSummary(string zipPath)

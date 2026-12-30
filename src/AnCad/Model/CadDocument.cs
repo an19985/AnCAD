@@ -21,11 +21,24 @@ public abstract class Notifier : INotifyPropertyChanged
 public sealed class Layer : Notifier
 {
     string _name; Color _color = Colors.White; bool _visible = true, _frozen, _locked; double _lw;
+    SolidColorBrush _brush;
     public Layer() { }
     public Layer(string name, Color color) { _name = name; _color = color; }
     public string Name { get => _name; set => Set(ref _name, value); }
-    public Color Color { get => _color; set { if (Set(ref _color, value)) Raise(nameof(Brush)); } }
-    public Brush Brush => new SolidColorBrush(_color);
+    public Color Color { get => _color; set { if (Set(ref _color, value)) { _brush = null; Raise(nameof(Brush)); } } }
+    public Brush Brush
+    {
+        get
+        {
+            if (_brush == null)
+            {
+                var b = new SolidColorBrush(_color);
+                b.Freeze();
+                _brush = b;
+            }
+            return _brush;
+        }
+    }
     public bool Visible { get => _visible; set => Set(ref _visible, value); }
     public bool Frozen { get => _frozen; set => Set(ref _frozen, value); }
     public bool Locked { get => _locked; set => Set(ref _locked, value); }
@@ -40,9 +53,17 @@ public sealed class CadDocument : Notifier
     static int _counter = 1;
     string _name, _filePath; bool _modified; Layer _currentLayer;
 
+    // Chỉ mục lớp O(1) theo tên (không phân biệt hoa thường)
+    readonly Dictionary<string, Layer> _layerMap = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<Layer> _subscribedLayers = new();
+    bool _layerMapDirty = true;
+
+    readonly SpatialGrid _spatial = new();
+
     public CadDocument()
     {
         _name = "Drawing" + _counter++;
+        Layers.CollectionChanged += OnLayersCollectionChanged;
         var l0 = new Layer("0", Colors.White);
         Layers.Add(l0);
         _currentLayer = l0;
@@ -50,6 +71,20 @@ public sealed class CadDocument : Notifier
 
     public List<Entity> Entities { get; } = new();
     public ObservableCollection<Layer> Layers { get; } = new();
+
+    /// <summary>Phiên bản hình học của bản vẽ (tăng khi thêm/sửa/xóa/undo/redo).</summary>
+    public int Version { get; private set; }
+
+    /// <summary>Chỉ mục không gian (tự xây dựng lười biếng khi cần).</summary>
+    public SpatialGrid Spatial
+    {
+        get
+        {
+            if (!_spatial.IsValid(Entities.Count, Version))
+                _spatial.Build(Entities, Version);
+            return _spatial;
+        }
+    }
 
     public string Name { get => _name; set => Set(ref _name, value); }
     public string FilePath { get => _filePath; set { Set(ref _filePath, value); if (value != null) Name = System.IO.Path.GetFileName(value); } }
@@ -69,11 +104,59 @@ public sealed class CadDocument : Notifier
     public ACadSharp.ACadVersion OriginalVersion { get; set; } = ACadSharp.ACadVersion.AC1027;
 
     public event Action Changed;
+    public event Action LayerAppearanceChanged;
+
+    void OnLayersCollectionChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+        {
+            foreach (var old in _subscribedLayers) old.PropertyChanged -= OnLayerPropertyChanged;
+            _subscribedLayers.Clear();
+            foreach (var l in Layers)
+                if (_subscribedLayers.Add(l)) l.PropertyChanged += OnLayerPropertyChanged;
+        }
+        else
+        {
+            if (e.OldItems != null)
+                foreach (Layer l in e.OldItems)
+                    if (_subscribedLayers.Remove(l)) l.PropertyChanged -= OnLayerPropertyChanged;
+            if (e.NewItems != null)
+                foreach (Layer l in e.NewItems)
+                    if (_subscribedLayers.Add(l)) l.PropertyChanged += OnLayerPropertyChanged;
+        }
+        _layerMapDirty = true;
+        LayerAppearanceChanged?.Invoke();
+    }
+
+    void OnLayerPropertyChanged(object sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(Layer.Name))
+            _layerMapDirty = true;
+        if (e.PropertyName is nameof(Layer.Visible) or nameof(Layer.Frozen) or nameof(Layer.Color)
+            or nameof(Layer.LineWeight) or nameof(Layer.Locked) or nameof(Layer.Name))
+        {
+            LayerAppearanceChanged?.Invoke();
+        }
+    }
+
+    void EnsureLayerMap()
+    {
+        if (!_layerMapDirty) return;
+        _layerMap.Clear();
+        for (int i = 0; i < Layers.Count; i++)
+        {
+            var l = Layers[i];
+            if (l.Name != null && !_layerMap.ContainsKey(l.Name))
+                _layerMap[l.Name] = l;
+        }
+        _layerMapDirty = false;
+    }
 
     public Layer GetLayer(string name)
     {
-        var l = Layers.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
-        return l;
+        if (string.IsNullOrEmpty(name)) return null;
+        EnsureLayerMap();
+        return _layerMap.TryGetValue(name, out var l) ? l : null;
     }
 
     public Layer EnsureLayer(string name, Color? color = null)
@@ -101,13 +184,25 @@ public sealed class CadDocument : Notifier
         }
         else EnsureLayer(e.Layer);
         Entities.Add(e);
+        Version++;
+    }
+
+    /// <summary>
+    /// Tính trước hộp bao (Bounds) và xây chỉ mục không gian trên luồng nền ngay khi nạp tệp lớn,
+    /// giúp hiển thị khung hình đầu tiên tức thì không khựng giao diện.
+    /// </summary>
+    public void PrepareForDisplay()
+    {
+        EnsureLayerMap();
+        _spatial.Build(Entities, Version);
     }
 
     public Rect Extents()
     {
         Rect r = Rect.Empty;
-        foreach (var e in Entities)
+        for (int i = 0; i < Entities.Count; i++)
         {
+            var e = Entities[i];
             if (!IsVisible(e)) continue;
             var b = e.Bounds;
             if (b.IsEmpty || double.IsNaN(b.X) || double.IsInfinity(b.X)) continue;
@@ -133,16 +228,22 @@ public sealed class CadDocument : Notifier
     public void BeginChange()
     {
         _undo.Push(Take());
-        if (_undo.Count > 60)
+        int maxUndo = Entities.Count > 300_000 ? 3
+                    : Entities.Count > 100_000 ? 8
+                    : Entities.Count > 20_000 ? 20
+                    : 60;
+        if (_undo.Count > maxUndo)
         {
-            var arr = _undo.ToArray(); _undo.Clear();
-            for (int i = 49; i >= 0; i--) _undo.Push(arr[i]);
+            var arr = _undo.ToArray(); // arr[0] là bản mới nhất
+            _undo.Clear();
+            for (int i = maxUndo - 1; i >= 0; i--) _undo.Push(arr[i]);
         }
         _redo.Clear();
     }
 
     public void EndChange()
     {
+        Version++;
         Modified = true;
         Changed?.Invoke();
     }
@@ -153,14 +254,18 @@ public sealed class CadDocument : Notifier
     public void Undo()
     {
         if (!CanUndo) return;
-        _redo.Push(Take()); Restore(_undo.Pop()); Modified = true; Changed?.Invoke();
+        _redo.Push(Take()); Restore(_undo.Pop()); Version++; Modified = true; Changed?.Invoke();
     }
 
     public void Redo()
     {
         if (!CanRedo) return;
-        _undo.Push(Take()); Restore(_redo.Pop()); Modified = true; Changed?.Invoke();
+        _undo.Push(Take()); Restore(_redo.Pop()); Version++; Modified = true; Changed?.Invoke();
     }
 
-    public void NotifyChanged() => Changed?.Invoke();
+    public void NotifyChanged()
+    {
+        Version++;
+        Changed?.Invoke();
+    }
 }

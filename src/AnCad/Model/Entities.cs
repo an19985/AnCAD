@@ -52,6 +52,9 @@ public abstract class Entity
     public abstract IEnumerable<SnapPoint> SnapPoints();
     public abstract void Render(DrawingContext dc, ViewXf v, Pen pen, Brush fill);
 
+    /// <summary>Gộp nét vẽ vào StreamGeometry chung theo bút (Pen) để giảm số lệnh vẽ WPF xuống O(số bút).</summary>
+    public virtual bool AppendTo(StreamGeometryContext ctx, ViewXf v) => false;
+
     /// <summary>Các đường gấp khúc xấp xỉ hình học (dùng cho xuất KML, chọn bằng cửa sổ...).</summary>
     public abstract IEnumerable<(List<Point> Pts, bool Closed)> Tessellate();
 
@@ -223,6 +226,12 @@ public sealed class LineEnt : Entity
         yield return new(new Point((P1.X + P2.X) / 2, (P1.Y + P2.Y) / 2), SnapKind.Mid);
     }
     public override void Render(DrawingContext dc, ViewXf v, Pen pen, Brush fill) => dc.DrawLine(pen, v.ToScreen(P1), v.ToScreen(P2));
+    public override bool AppendTo(StreamGeometryContext ctx, ViewXf v)
+    {
+        ctx.BeginFigure(v.ToScreen(P1), false, false);
+        ctx.LineTo(v.ToScreen(P2), true, false);
+        return true;
+    }
     public override IEnumerable<(List<Point>, bool)> Tessellate() { yield return (new List<Point> { P1, P2 }, false); }
 }
 
@@ -282,6 +291,23 @@ public sealed class PolylineEnt : Entity
         g.Freeze();
         dc.DrawGeometry(Closed ? fill : null, pen, g);
     }
+    public override bool AppendTo(StreamGeometryContext ctx, ViewXf v)
+    {
+        int n = Points.Count;
+        if (n < 2) return true;
+        var prev = v.ToScreen(Points[0]);
+        ctx.BeginFigure(prev, false, Closed);
+        for (int i = 1; i < n; i++)
+        {
+            var cur = v.ToScreen(Points[i]);
+            if (i == n - 1 || Math.Abs(cur.X - prev.X) + Math.Abs(cur.Y - prev.Y) >= 0.75)
+            {
+                ctx.LineTo(cur, true, false);
+                prev = cur;
+            }
+        }
+        return true;
+    }
     public override IEnumerable<(List<Point>, bool)> Tessellate() { yield return (Points, Closed); }
 }
 
@@ -305,6 +331,24 @@ public sealed class CircleEnt : Entity
     {
         double r = v.Len(Radius);
         dc.DrawEllipse(null, pen, v.ToScreen(Center), r, r);
+    }
+    public override bool AppendTo(StreamGeometryContext ctx, ViewXf v)
+    {
+        double r = v.Len(Radius);
+        var c = v.ToScreen(Center);
+        if (r < 0.5)
+        {
+            ctx.BeginFigure(new Point(c.X - 0.5, c.Y), false, false);
+            ctx.LineTo(new Point(c.X + 0.5, c.Y), true, false);
+            return true;
+        }
+        var p0 = new Point(c.X - r, c.Y);
+        var p1 = new Point(c.X + r, c.Y);
+        var sz = new Size(r, r);
+        ctx.BeginFigure(p0, false, true);
+        ctx.ArcTo(p1, sz, 0, false, SweepDirection.Clockwise, true, false);
+        ctx.ArcTo(p0, sz, 0, false, SweepDirection.Clockwise, true, false);
+        return true;
     }
     public override IEnumerable<(List<Point> Pts, bool Closed)> Tessellate()
     {
@@ -361,6 +405,14 @@ public sealed class ArcEnt : Entity
         g.Freeze();
         dc.DrawGeometry(null, pen, g);
     }
+    public override bool AppendTo(StreamGeometryContext ctx, ViewXf v)
+    {
+        double r = v.Len(Radius);
+        if (r < 0.3) return true;
+        ctx.BeginFigure(v.ToScreen(StartPoint), false, false);
+        ctx.ArcTo(v.ToScreen(EndPoint), new Size(r, r), 0, Sweep > 180, SweepDirection.Counterclockwise, true, false);
+        return true;
+    }
     public override IEnumerable<(List<Point> Pts, bool Closed)> Tessellate()
     {
         int n = Math.Max(4, (int)Math.Ceiling(Sweep / 4));
@@ -374,22 +426,35 @@ public enum TextAlign { Left, Center, Right }
 
 public sealed class TextEnt : Entity
 {
+    string _text = "";
+    string _fontName = "Arial";
+    string _cachedDisplay;
+    Typeface _cachedTypeface;
+
     public Point Position { get; set; }
-    public string Text { get; set; } = "";
+    public string Text
+    {
+        get => _text;
+        set { if (_text != value) { _text = value ?? ""; _cachedDisplay = null; InvalidateBounds(); } }
+    }
     public double Height { get; set; } = 2.5;
     public double Rotation { get; set; }
     public TextAlign Align { get; set; } = TextAlign.Left;
     /// <summary>true: điểm chèn là giữa theo chiều cao (middle).</summary>
     public bool VMiddle { get; set; }
     /// <summary>Tên font/style gốc của CAD (Arial, .VnTime, VNI-Times, vnsimli.shx...).</summary>
-    public string FontName { get; set; } = "Arial";
+    public string FontName
+    {
+        get => _fontName;
+        set { if (_fontName != value) { _fontName = value ?? "Arial"; _cachedDisplay = null; _cachedTypeface = null; InvalidateBounds(); } }
+    }
 
     public TextEnt() { }
     public TextEnt(Point p, string text, double h, double rot = 0) { Position = p; Text = text; Height = h; Rotation = rot; }
     public override string TypeName => "Văn bản";
 
-    string DisplayText => Services.VnFontHelper.DecodeDisplayText(Text, FontName);
-    Typeface GetTypeface() => Services.VnFontHelper.ResolveTypeface(FontName);
+    string DisplayText => _cachedDisplay ??= Services.VnFontHelper.DecodeDisplayText(_text, _fontName);
+    Typeface GetTypeface() => _cachedTypeface ??= Services.VnFontHelper.ResolveTypeface(_fontName);
 
     /// <summary>Ước lượng nhanh độ rộng chữ không cần cấp phát FormattedText (dùng cho Bounds).</summary>
     double FastWidth() => Math.Max(1, (DisplayText ?? "").Length) * Height * 0.65;
@@ -414,7 +479,7 @@ public sealed class TextEnt : Entity
     }
 
     protected override Rect ComputeBounds() => Geo2.BoundsOf(Corners());
-    public override Entity CloneCore() => new TextEnt(Position, Text, Height, Rotation) { Align = Align, VMiddle = VMiddle, FontName = FontName };
+    public override Entity CloneCore() => new TextEnt(Position, _text, Height, Rotation) { Align = Align, VMiddle = VMiddle, FontName = _fontName };
     protected override void TransformCore(Func<Point, Point> f, double s, double r, bool m)
     {
         Position = f(Position); Height *= s; Rotation = Geo2.NormDeg(Rotation + r);
@@ -439,20 +504,29 @@ public sealed class TextEnt : Entity
     public override IEnumerable<SnapPoint> SnapPoints() { yield return new(Position, SnapKind.Insert); }
     public override void Render(DrawingContext dc, ViewXf v, Pen pen, Brush fill)
     {
+        string txt = DisplayText;
+        if (string.IsNullOrEmpty(txt)) return;
         double hPx = v.Len(Height);
         if (hPx < 2.2)
         {
             if (hPx > 0.6) { var c = Corners(); dc.DrawLine(pen, v.ToScreen(c[0]), v.ToScreen(c[1])); }
             return;
         }
-        var ft = MakeFt(DisplayText, hPx / 0.716, pen.Brush);
+        var ft = MakeFt(txt, hPx / 0.716, pen.Brush);
         double w = ft.WidthIncludingTrailingWhitespace / v.Scale;
         var off = AlignOffset(w);
         var sp = v.ToScreen(Position);
-        dc.PushTransform(new TranslateTransform(sp.X, sp.Y));
-        dc.PushTransform(new RotateTransform(-Rotation));
-        dc.DrawText(ft, new Point(off.X * v.Scale, -off.Y * v.Scale - ft.Baseline));
-        dc.Pop(); dc.Pop();
+        if (Math.Abs(Rotation) < 1e-6)
+        {
+            dc.DrawText(ft, new Point(sp.X + off.X * v.Scale, sp.Y - off.Y * v.Scale - ft.Baseline));
+        }
+        else
+        {
+            dc.PushTransform(new TranslateTransform(sp.X, sp.Y));
+            dc.PushTransform(new RotateTransform(-Rotation));
+            dc.DrawText(ft, new Point(off.X * v.Scale, -off.Y * v.Scale - ft.Baseline));
+            dc.Pop(); dc.Pop();
+        }
     }
     public override IEnumerable<(List<Point>, bool)> Tessellate() { yield return (Corners(), true); }
 
@@ -503,12 +577,23 @@ public sealed class PointEnt : Entity
         dc.DrawLine(pen, new Point(s.X - 3, s.Y - 3), new Point(s.X + 3, s.Y + 3));
         dc.DrawLine(pen, new Point(s.X - 3, s.Y + 3), new Point(s.X + 3, s.Y - 3));
     }
+    public override bool AppendTo(StreamGeometryContext ctx, ViewXf v)
+    {
+        var s = v.ToScreen(Position);
+        ctx.BeginFigure(new Point(s.X - 3, s.Y - 3), false, false);
+        ctx.LineTo(new Point(s.X + 3, s.Y + 3), true, false);
+        ctx.BeginFigure(new Point(s.X - 3, s.Y + 3), false, false);
+        ctx.LineTo(new Point(s.X + 3, s.Y - 3), true, false);
+        return true;
+    }
     public override IEnumerable<(List<Point>, bool)> Tessellate() { yield return (new List<Point> { Position }, false); }
 }
 
 /// <summary>Mặt tô đặc (Hatch SOLID) gồm một hoặc nhiều vòng biên.</summary>
 public sealed class HatchEnt : Entity
 {
+    static readonly Dictionary<(Color, int), Brush> _brushCache = new();
+
     public List<List<Point>> Loops { get; set; } = new();
     public double Opacity { get; set; } = 0.35;
     public HatchEnt() { }
@@ -534,18 +619,47 @@ public sealed class HatchEnt : Entity
         return d;
     }
     public override IEnumerable<SnapPoint> SnapPoints() { foreach (var l in Loops) foreach (var p in l) yield return new(p, SnapKind.End); }
+    static Brush CachedBrush(Brush src, double opacity)
+    {
+        if (src is SolidColorBrush scb)
+        {
+            var key = (scb.Color, (int)Math.Round(opacity * 1000));
+            if (!_brushCache.TryGetValue(key, out var b))
+            {
+                var nb = new SolidColorBrush(scb.Color) { Opacity = opacity };
+                nb.Freeze();
+                _brushCache[key] = b = nb;
+            }
+            return b;
+        }
+        var fb = src.Clone(); fb.Opacity = opacity; fb.Freeze();
+        return fb;
+    }
     public override void Render(DrawingContext dc, ViewXf v, Pen pen, Brush fill)
     {
         var g = new StreamGeometry { FillRule = FillRule.EvenOdd };
         using (var ctx = g.Open())
-            foreach (var l in Loops.Where(l => l.Count > 2))
+        {
+            for (int li = 0; li < Loops.Count; li++)
             {
-                ctx.BeginFigure(v.ToScreen(l[0]), true, true);
-                ctx.PolyLineTo(l.Skip(1).Select(v.ToScreen).ToList(), false, false);
+                var l = Loops[li];
+                int n = l.Count;
+                if (n < 3) continue;
+                var prev = v.ToScreen(l[0]);
+                ctx.BeginFigure(prev, true, true);
+                for (int i = 1; i < n; i++)
+                {
+                    var cur = v.ToScreen(l[i]);
+                    if (i == n - 1 || Math.Abs(cur.X - prev.X) + Math.Abs(cur.Y - prev.Y) >= 0.75)
+                    {
+                        ctx.LineTo(cur, false, false);
+                        prev = cur;
+                    }
+                }
             }
+        }
         g.Freeze();
-        Brush b = pen.Brush.Clone(); b.Opacity = Opacity; b.Freeze();
-        dc.DrawGeometry(b, null, g);
+        dc.DrawGeometry(CachedBrush(pen.Brush, Opacity), null, g);
     }
     public override IEnumerable<(List<Point>, bool)> Tessellate() { foreach (var l in Loops) yield return (l, true); }
 }

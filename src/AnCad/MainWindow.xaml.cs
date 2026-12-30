@@ -84,6 +84,7 @@ public partial class MainWindow : Window
 
         Log($"Chào mừng đến với AnCAD v{DriveUpdaterService.CurrentVersion}! {_license.Message}");
         Loaded += (_, _) => _ = CheckForUpdatesSilentlyAsync();
+        UpdaterService.CleanupOldFilesInBackground();
     }
 
     async Task CheckForUpdatesSilentlyAsync()
@@ -486,7 +487,12 @@ public partial class MainWindow : Window
             LoadingOverlay.Visibility = Visibility.Visible;
             var sw = System.Diagnostics.Stopwatch.StartNew();
 
-            var doc = await Task.Run(() => CadFileService.Load(fileName));
+            var doc = await Task.Run(() =>
+            {
+                var d = CadFileService.Load(fileName);
+                d.PrepareForDisplay();
+                return d;
+            });
             sw.Stop();
 
             CreateTab(doc);
@@ -605,7 +611,7 @@ public partial class MainWindow : Window
         var dlg = new LayerManagerDialog(Doc) { Owner = this };
         dlg.ShowDialog();
         SyncLayerCombo();
-        Canvas.InvalidateVisual();
+        Canvas.Refresh();
     }
 
     void OnLayerComboChanged(object sender, SelectionChangedEventArgs e)
@@ -649,7 +655,7 @@ public partial class MainWindow : Window
     }
 
     void OnZoomExtents(object sender, RoutedEventArgs e) => Canvas?.ZoomExtents();
-    void OnToggleGrid(object sender, RoutedEventArgs e) { if (Canvas != null) { Canvas.GridOn = TgGrid.IsChecked == true; Canvas.InvalidateVisual(); } }
+    void OnToggleGrid(object sender, RoutedEventArgs e) { if (Canvas != null) { Canvas.GridOn = TgGrid.IsChecked == true; Canvas.Refresh(); } }
     void OnToggleSnap(object sender, RoutedEventArgs e) { if (Canvas != null) Canvas.SnapOn = TgSnap.IsChecked == true; }
     void OnToggleOrtho(object sender, RoutedEventArgs e) { if (Canvas != null) Canvas.OrthoOn = TgOrtho.IsChecked == true; }
     void OnTogglePolar(object sender, RoutedEventArgs e) { if (Canvas != null) Canvas.PolarOn = TgPolar.IsChecked == true; }

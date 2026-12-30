@@ -27,7 +27,7 @@ public sealed class DriveUpdateManifest
 /// </summary>
 public static class DriveUpdaterService
 {
-    public const string CurrentVersion = "1.3.5";
+    public const string CurrentVersion = "1.3.6";
 
     // Kho lưu trữ GitHub Releases mặc định
     public const string DefaultGitHubRepo = "an19985/AnCAD";
@@ -46,7 +46,7 @@ public static class DriveUpdaterService
 
     static DriveUpdaterService()
     {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("AnCAD-Updater/1.3.5");
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("AnCAD-Updater/1.3.6");
         Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
     }
 
@@ -212,7 +212,18 @@ public static class DriveUpdaterService
 
         string appDir = AppContext.BaseDirectory;
         string dlDir = Path.Combine(appDir, "Updates", "_download");
-        Directory.CreateDirectory(dlDir);
+        try
+        {
+            Directory.CreateDirectory(dlDir);
+            string probe = Path.Combine(dlDir, ".probe");
+            File.WriteAllText(probe, "x");
+            File.Delete(probe);
+        }
+        catch
+        {
+            dlDir = Path.Combine(Path.GetTempPath(), "AnCadUpdate", "_download");
+            Directory.CreateDirectory(dlDir);
+        }
 
         bool isExe = string.Equals(mf.FileType, "exe", StringComparison.OrdinalIgnoreCase)
                      || url.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
@@ -248,35 +259,14 @@ public static class DriveUpdaterService
         }
         if (header[0] == (byte)'M' && header[1] == (byte)'Z')
         {
-            string runningExe = Environment.ProcessPath;
-            string targetExe = (!string.IsNullOrEmpty(runningExe) && runningExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                ? runningExe
-                : Path.Combine(appDir, currentExeName);
-            string scriptPath = Path.Combine(appDir, "Updates", "_apply_update.cmd");
-            string script =
-                "@echo off\r\n" +
-                "chcp 65001 >nul\r\n" +
-                "for /L %%i in (1,1,20) do (\r\n" +
-                $"  copy /y \"{localPath}\" \"{targetExe}\" >nul 2>&1 && goto :done\r\n" +
-                "  timeout /t 1 /nobreak >nul\r\n" +
-                ")\r\n" +
-                ":done\r\n" +
-                $"start \"\" \"{targetExe}\"\r\n" +
-                "del \"%~f0\"\r\n";
-            File.WriteAllText(scriptPath, script, new UTF8Encoding(false));
-
-            Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{scriptPath}\"")
-            {
-                CreateNoWindow = true,
-                UseShellExecute = false
-            });
-
+            var r = UpdaterService.InstallExe(localPath, currentExeName);
+            if (!r.Success) return r;
             return new UpdateApplyResult
             {
                 Success = true,
                 RequiresRestart = true,
                 UpdatedFilesCount = 1,
-                Message = $"Đã tải xong {Path.GetFileName(targetExe)} v{mf.Version}. Phần mềm sẽ tự khởi động lại để hoàn tất cập nhật."
+                Message = $"Đã cài đặt AnCAD v{mf.Version}. Phần mềm sẽ tự khởi động lại sang phiên bản mới."
             };
         }
 
