@@ -27,7 +27,7 @@ public sealed class DriveUpdateManifest
 /// </summary>
 public static class DriveUpdaterService
 {
-    public const string CurrentVersion = "1.3.7";
+    public const string CurrentVersion = "1.3.8";
 
     // Kho lưu trữ GitHub Releases mặc định
     public const string DefaultGitHubRepo = "an19985/AnCAD";
@@ -46,7 +46,7 @@ public static class DriveUpdaterService
 
     static DriveUpdaterService()
     {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("AnCAD-Updater/1.3.7");
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("AnCAD-Updater/1.3.8");
         Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
     }
 

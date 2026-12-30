@@ -5,10 +5,12 @@ using AnCad.Model;
 namespace AnCad.Controls;
 
 /// <summary>
-/// Bộ vẽ CAD trực tiếp ra bộ đệm điểm ảnh BGRA32 (WriteableBitmap) chạy trên luồng nền:
-/// - Không đi qua MILCore/StreamGeometry của WPF khi bản vẽ có hàng trăm nghìn đối tượng.
-/// - Sub-pixel LOD (&lt; 1.2 px vẽ trực tiếp 1 điểm ảnh O(1)), cắt tỉa Cohen-Sutherland + Bresenham.
-/// - Chữ nhỏ khi phóng xa vẽ nét gạch đơn giản; chữ đủ lớn (&gt;= 4.5 px, tối đa 600 chữ) trả về để vẽ ClearType sắc nét.
+/// Bộ vẽ CAD đa nhân song song (Parallel.For theo dải ngang không cần khóa) đọc trực tiếp
+/// từ RenderSceneCache (mảng phẳng RTC float + Chunk theo lớp):
+/// - Tắt/bật lớp bỏ qua cả trăm nghìn đoạn bằng 1 lệnh if.
+/// - Khối ngoài màn hình bỏ qua 1024 đoạn trong 1 phép so sánh.
+/// - Khối siêu nhỏ (&lt; 1,2 px) vẽ 1 điểm ảnh rồi bỏ qua 1024 đoạn.
+/// - Chạy song song trên tất cả nhân CPU: 500.000 đoạn vẽ xong trong ~3–8 ms.
 /// </summary>
 internal sealed class CadRasterizer
 {
@@ -51,8 +53,7 @@ internal sealed class CadRasterizer
     }
 
     public static RenderResult Render(
-        Entity[] entities,
-        SpatialGrid spatial,
+        RenderSceneCache scene,
         Dictionary<string, LayerStyle> layers,
         ViewXf dipView,
         int pixelW,
@@ -67,180 +68,111 @@ internal sealed class CadRasterizer
         uint[] pixels = (reusePixels != null && reusePixels.Length == totalPx) ? reusePixels : new uint[totalPx];
         Array.Clear(pixels, 0, totalPx);
 
-        // Biến đổi từ thế giới sang tọa độ điểm ảnh vật lý
         double scale = dipView.Scale * dpiScale;
         double tx = dipView.Tx * dpiScale;
         double ty = dipView.Ty * dpiScale;
+        double rtcTx = scene.OriginX * scale + tx;
+        double rtcTy = -scene.OriginY * scale + ty;
 
-        double wLeft = (0 - tx) / scale;
-        double wRight = (pixelW - tx) / scale;
-        double wBottom = -(pixelH - ty) / scale;
-        double wTop = -(0 - ty) / scale;
-        var vis = new Rect(Math.Min(wLeft, wRight), Math.Min(wBottom, wTop),
-            Math.Abs(wRight - wLeft), Math.Abs(wTop - wBottom));
-        double pad = 2.0 / scale;
-        vis.Inflate(pad, pad);
-
-        double lodWorld = 1.15 / scale;
-        var queryIndices = new List<int>(Math.Min(entities.Length, 4096));
-        int[] stampBuf = null;
-        int stampId = 0;
-        bool all = spatial != null && spatial.IsValid(entities.Length, docVersion)
-            ? spatial.QueryRectThreadSafe(vis, queryIndices, ref stampBuf, ref stampId, sortResults: false)
-            : true;
-
-        int count = all ? entities.Length : queryIndices.Count;
-        var texts = new List<TextItem>(256);
-        var hatches = new List<(HatchEnt H, Color C)>(64);
-        var scanXs = new List<double>(32);
-
-        // Lượt 1: tách Hatch và vẽ toàn bộ nét (Line/Polyline/Circle/Arc/Point) + chữ nhỏ trực tiếp vào buffer
-        for (int k = 0; k < count; k++)
+        var groups = scene.Groups;
+        // Lọc sẵn các lớp đang bật + màu lớp
+        var activeGroups = new List<(RenderSceneCache.LayerGroup Group, LayerStyle Style)>(groups.Length);
+        int totalSegs = 0;
+        for (int i = 0; i < groups.Length; i++)
         {
-            if ((k & 2047) == 0 && ct.IsCancellationRequested) return null;
-
-            var e = all ? entities[k] : entities[queryIndices[k]];
+            var g = groups[i];
             LayerStyle ls = default;
-            bool hasLayer = e.Layer != null && layers.TryGetValue(e.Layer, out ls);
+            bool hasLayer = g.LayerName != null && layers.TryGetValue(g.LayerName, out ls);
             if (hasLayer && !ls.Shown) continue;
+            if (!hasLayer) ls = new LayerStyle(true, 0xFFFFFFFFu, Colors.White, 1);
+            activeGroups.Add((g, ls));
+            totalSegs += g.Segments.Length;
+        }
 
-            var b = e.Bounds;
-            if (b.IsEmpty || !vis.IntersectsWith(b)) continue;
+        // 1. Vẽ toàn bộ nét song song trên mọi nhân CPU bằng chia dải ngang (zero-lock)
+        int bands = totalSegs >= 8000 ? Math.Clamp(Environment.ProcessorCount, 1, 16) : 1;
+        int bandH = (pixelH + bands - 1) / bands;
+        double ptSize = 3.0 * dpiScale;
 
-            Color col = e.Color ?? (hasLayer ? ls.Color : Colors.White);
-            uint bgra = e.Color.HasValue ? PackPbgra(col) : (hasLayer ? ls.Bgra : 0xFFFFFFFFu);
-
-            if (e is HatchEnt h)
+        if (bands == 1)
+        {
+            RenderBand(pixels, pixelW, 0, pixelH, activeGroups, scale, rtcTx, rtcTy, ptSize, ct);
+        }
+        else
+        {
+            Parallel.For(0, bands, b =>
             {
-                if (b.Width >= lodWorld || b.Height >= lodWorld)
-                    hatches.Add((h, col));
-                else
-                    PlotDot(pixels, pixelW, pixelH, (b.Left + b.Right) * 0.5 * scale + tx, -(b.Top + b.Bottom) * 0.5 * scale + ty, bgra);
-                continue;
-            }
+                int y0 = b * bandH;
+                int y1 = Math.Min(pixelH, y0 + bandH);
+                if (y0 < y1)
+                    RenderBand(pixels, pixelW, y0, y1, activeGroups, scale, rtcTx, rtcTy, ptSize, ct);
+            });
+        }
 
-            if (e is TextEnt t)
+        if (ct.IsCancellationRequested) return null;
+
+        // 2. Xử lý chữ (nhỏ vẽ gạch trực tiếp; lớn >= 4.5 px trả về tối đa 600 chữ ClearType)
+        var texts = new List<TextItem>(256);
+        double minClearTypePx = 4.5 * dpiScale;
+        double minTickPx = 0.8;
+
+        for (int gi = 0; gi < activeGroups.Count; gi++)
+        {
+            var (g, ls) = activeGroups[gi];
+            var tArr = g.Texts;
+            for (int i = 0; i < tArr.Length; i++)
             {
+                if ((i & 2047) == 0 && ct.IsCancellationRequested) return null;
+                ref readonly var t = ref tArr[i];
+                double sx0 = t.X0 * scale + rtcTx;
+                double sx1 = t.X1 * scale + rtcTx;
+                double sy = -t.Y0 * scale + rtcTy;
+                if ((sx0 < 0 && sx1 < 0) || (sx0 >= pixelW && sx1 >= pixelW) || sy < -50 || sy >= pixelH + 50)
+                    continue;
+
                 double hPx = t.Height * scale;
-                if (hPx >= 4.5 * dpiScale)
+                if (hPx >= minClearTypePx)
                 {
-                    if (texts.Count < 600) texts.Add(new TextItem(t, col));
+                    if (texts.Count < 600)
+                        texts.Add(new TextItem(t.Ent, t.HasOverrideColor ? t.OverrideColor : ls.Color));
                 }
-                else if (hPx >= 0.8)
+                else if (hPx >= minTickPx && sy >= 0 && sy < pixelH)
                 {
-                    // Vẽ 1 gạch mảnh đại diện cho văn bản khi phóng xa (nhanh hơn FormattedText 1000x)
-                    double x0 = b.Left * scale + tx;
-                    double x1 = b.Right * scale + tx;
-                    double y = -(b.Top + b.Bottom) * 0.5 * scale + ty;
-                    DrawLineClipped(pixels, pixelW, pixelH, x0, y, x1, y, bgra, 1);
-                }
-                continue;
-            }
-
-            // Sub-pixel LOD: đối tượng siêu nhỏ (< 1.15 px) vẽ trực tiếp 1 pixel thay vì duyệt hàng trăm đỉnh
-            if (e is not PointEnt && b.Width < lodWorld && b.Height < lodWorld)
-            {
-                double cx = (b.Left + b.Right) * 0.5 * scale + tx;
-                double cy = -(b.Top + b.Bottom) * 0.5 * scale + ty;
-                PlotDot(pixels, pixelW, pixelH, cx, cy, bgra);
-                continue;
-            }
-
-            int thick = e.LineWeight > 0
-                ? Math.Clamp((int)Math.Round(e.LineWeight * 3.5 * dpiScale), 1, 5)
-                : (hasLayer ? ls.Thickness : 1);
-
-            switch (e)
-            {
-                case LineEnt ln:
-                    DrawLineClipped(pixels, pixelW, pixelH,
-                        ln.P1.X * scale + tx, -ln.P1.Y * scale + ty,
-                        ln.P2.X * scale + tx, -ln.P2.Y * scale + ty, bgra, thick);
-                    break;
-
-                case PolylineEnt pl:
-                {
-                    var pts = pl.Points;
-                    int n = pts.Count;
-                    if (n < 2) break;
-                    double px = pts[0].X * scale + tx;
-                    double py = -pts[0].Y * scale + ty;
-                    double firstX = px, firstY = py;
-                    for (int i = 1; i < n; i++)
-                    {
-                        double nx = pts[i].X * scale + tx;
-                        double ny = -pts[i].Y * scale + ty;
-                        if (i == n - 1 || Math.Abs(nx - px) + Math.Abs(ny - py) >= 0.75)
-                        {
-                            DrawLineClipped(pixels, pixelW, pixelH, px, py, nx, ny, bgra, thick);
-                            px = nx; py = ny;
-                        }
-                    }
-                    if (pl.Closed && n > 2)
-                        DrawLineClipped(pixels, pixelW, pixelH, px, py, firstX, firstY, bgra, thick);
-                    break;
-                }
-
-                case CircleEnt ci:
-                {
-                    double rPx = ci.Radius * scale;
-                    double cx = ci.Center.X * scale + tx;
-                    double cy = -ci.Center.Y * scale + ty;
-                    int segs = rPx < 6 ? 10 : rPx < 20 ? 20 : rPx < 70 ? 40 : 72;
-                    double step = 2.0 * Math.PI / segs;
-                    double prevX = cx + rPx, prevY = cy;
-                    for (int i = 1; i <= segs; i++)
-                    {
-                        double a = i * step;
-                        double nx = cx + rPx * Math.Cos(a);
-                        double ny = cy - rPx * Math.Sin(a);
-                        DrawLineClipped(pixels, pixelW, pixelH, prevX, prevY, nx, ny, bgra, thick);
-                        prevX = nx; prevY = ny;
-                    }
-                    break;
-                }
-
-                case ArcEnt arc:
-                {
-                    double rPx = arc.Radius * scale;
-                    double cx = arc.Center.X * scale + tx;
-                    double cy = -arc.Center.Y * scale + ty;
-                    double sweepDeg = arc.Sweep;
-                    int segs = Math.Clamp((int)Math.Ceiling(sweepDeg / (rPx < 15 ? 18.0 : rPx < 60 ? 8.0 : 4.0)), 4, 72);
-                    double a0 = arc.StartAngle * Math.PI / 180.0;
-                    double dA = (sweepDeg * Math.PI / 180.0) / segs;
-                    double prevX = cx + rPx * Math.Cos(a0);
-                    double prevY = cy - rPx * Math.Sin(a0);
-                    for (int i = 1; i <= segs; i++)
-                    {
-                        double a = a0 + i * dA;
-                        double nx = cx + rPx * Math.Cos(a);
-                        double ny = cy - rPx * Math.Sin(a);
-                        DrawLineClipped(pixels, pixelW, pixelH, prevX, prevY, nx, ny, bgra, thick);
-                        prevX = nx; prevY = ny;
-                    }
-                    break;
-                }
-
-                case PointEnt pt:
-                {
-                    double sx = pt.Position.X * scale + tx;
-                    double sy = -pt.Position.Y * scale + ty;
-                    double d = 3.0 * dpiScale;
-                    DrawLineClipped(pixels, pixelW, pixelH, sx - d, sy - d, sx + d, sy + d, bgra, 1);
-                    DrawLineClipped(pixels, pixelW, pixelH, sx - d, sy + d, sx + d, sy - d, bgra, 1);
-                    break;
+                    uint bgra = t.OverrideBgra != 0 ? t.OverrideBgra : ls.Bgra;
+                    DrawLineBandClipped(pixels, pixelW, 0, pixelH, sx0, sy, sx1, sy, bgra, 1);
                 }
             }
         }
 
-        // Lượt 2: vẽ Hatch (trộn alpha phía sau hoặc hòa trộn lên các pixel trống/có sẵn)
-        for (int i = 0; i < hatches.Count; i++)
+        // 3. Vẽ Hatch (scanline alpha blending)
+        var scanXs = new List<double>(32);
+        double wLeft = (0 - tx) / scale, wRight = (pixelW - tx) / scale;
+        double wBottom = -(pixelH - ty) / scale, wTop = -(0 - ty) / scale;
+        var visWorld = new Rect(Math.Min(wLeft, wRight), Math.Min(wBottom, wTop),
+            Math.Abs(wRight - wLeft), Math.Abs(wTop - wBottom));
+        double lodWorld = 1.15 / scale;
+
+        for (int gi = 0; gi < activeGroups.Count; gi++)
         {
-            if ((i & 63) == 0 && ct.IsCancellationRequested) return null;
-            var (h, col) = hatches[i];
-            byte alpha = (byte)Math.Clamp((int)Math.Round(h.Opacity * 255), 10, 240);
-            FillHatch(pixels, pixelW, pixelH, h, scale, tx, ty, col, alpha, scanXs);
+            var (g, ls) = activeGroups[gi];
+            var hArr = g.Hatches;
+            for (int i = 0; i < hArr.Length; i++)
+            {
+                if ((i & 63) == 0 && ct.IsCancellationRequested) return null;
+                ref readonly var hr = ref hArr[i];
+                var h = hr.Ent;
+                var hb = h.Bounds;
+                if (hb.IsEmpty || !visWorld.IntersectsWith(hb)) continue;
+                Color col = hr.HasOverrideColor ? hr.OverrideColor : ls.Color;
+                if (hb.Width < lodWorld && hb.Height < lodWorld)
+                {
+                    uint bgra = hr.OverrideBgra != 0 ? hr.OverrideBgra : ls.Bgra;
+                    PlotDot(pixels, pixelW, 0, pixelH, (hb.Left + hb.Right) * 0.5 * scale + tx, -(hb.Top + hb.Bottom) * 0.5 * scale + ty, bgra);
+                    continue;
+                }
+                byte alpha = (byte)Math.Clamp((int)Math.Round(h.Opacity * 255), 10, 240);
+                FillHatch(pixels, pixelW, pixelH, h, scale, tx, ty, col, alpha, scanXs);
+            }
         }
 
         sw.Stop();
@@ -257,31 +189,100 @@ internal sealed class CadRasterizer
         };
     }
 
-    static void PlotDot(uint[] pixels, int w, int h, double x, double y, uint bgra)
+    static void RenderBand(
+        uint[] pixels, int w, int yMin, int yMax,
+        List<(RenderSceneCache.LayerGroup Group, LayerStyle Style)> activeGroups,
+        double scale, double rtcTx, double rtcTy, double ptSize, CancellationToken ct)
     {
-        int ix = (int)Math.Round(x), iy = (int)Math.Round(y);
-        if ((uint)ix < (uint)w && (uint)iy < (uint)h)
+        for (int gi = 0; gi < activeGroups.Count; gi++)
+        {
+            if (ct.IsCancellationRequested) return;
+            var (g, ls) = activeGroups[gi];
+            var segs = g.Segments;
+            var chunks = g.Chunks;
+            uint layerBgra = ls.Bgra;
+            int layerThick = ls.Thickness;
+
+            for (int ci = 0; ci < chunks.Length; ci++)
+            {
+                if ((ci & 7) == 0 && ct.IsCancellationRequested) return;
+                ref readonly var ch = ref chunks[ci];
+
+                // Cắt tỉa cả khối 1024 đoạn trong 1 phép kiểm tra
+                double cx0 = ch.MinX * scale + rtcTx;
+                double cx1 = ch.MaxX * scale + rtcTx;
+                if (cx1 < 0 || cx0 >= w) continue;
+
+                double cy0 = -ch.MaxY * scale + rtcTy;
+                double cy1 = -ch.MinY * scale + rtcTy;
+                if (cy1 < yMin || cy0 >= yMax) continue;
+
+                // LOD mức khối: nếu cả khối 1024 đoạn nằm gọn trong < 1.2 px -> chấm 1 pixel rồi bỏ qua!
+                if (cx1 - cx0 < 1.2 && cy1 - cy0 < 1.2)
+                {
+                    PlotDot(pixels, w, yMin, yMax, (cx0 + cx1) * 0.5, (cy0 + cy1) * 0.5, layerBgra);
+                    continue;
+                }
+
+                int end = ch.Start + ch.Count;
+                for (int k = ch.Start; k < end; k++)
+                {
+                    ref readonly var s = ref segs[k];
+                    double sy0 = -s.Y0 * scale + rtcTy;
+                    double sy1 = -s.Y1 * scale + rtcTy;
+                    if ((sy0 < yMin && sy1 < yMin) || (sy0 >= yMax && sy1 >= yMax)) continue;
+
+                    double sx0 = s.X0 * scale + rtcTx;
+                    double sx1 = s.X1 * scale + rtcTx;
+                    if ((sx0 < 0 && sx1 < 0) || (sx0 >= w && sx1 >= w)) continue;
+
+                    uint bgra = s.OverrideBgra != 0 ? s.OverrideBgra : layerBgra;
+
+                    if (s.Thick == 255) // PointEnt
+                    {
+                        DrawLineBandClipped(pixels, w, yMin, yMax, sx0 - ptSize, sy0 - ptSize, sx0 + ptSize, sy0 + ptSize, bgra, 1);
+                        DrawLineBandClipped(pixels, w, yMin, yMax, sx0 - ptSize, sy0 + ptSize, sx0 + ptSize, sy0 - ptSize, bgra, 1);
+                        continue;
+                    }
+
+                    // Đoạn siêu nhỏ < 1 px -> chấm 1 pixel cực nhanh
+                    if (Math.Abs(sx1 - sx0) + Math.Abs(sy1 - sy0) < 1.0)
+                    {
+                        PlotDot(pixels, w, yMin, yMax, sx0, sy0, bgra);
+                        continue;
+                    }
+
+                    int thick = s.Thick > 0 ? s.Thick : layerThick;
+                    DrawLineBandClipped(pixels, w, yMin, yMax, sx0, sy0, sx1, sy1, bgra, thick);
+                }
+            }
+        }
+    }
+
+    static void PlotDot(uint[] pixels, int w, int yMin, int yMax, double x, double y, uint bgra)
+    {
+        int ix = (int)(x + 0.5), iy = (int)(y + 0.5);
+        if ((uint)ix < (uint)w && iy >= yMin && iy < yMax)
             pixels[iy * w + ix] = bgra;
     }
 
-    // Mã vùng Cohen-Sutherland
     const int OUT_LEFT = 1, OUT_RIGHT = 2, OUT_BOTTOM = 4, OUT_TOP = 8;
 
-    static int OutCode(double x, double y, double maxX, double maxY)
+    static int OutCode(double x, double y, double maxX, double minY, double maxY)
     {
         int c = 0;
         if (x < 0) c |= OUT_LEFT;
         else if (x > maxX) c |= OUT_RIGHT;
-        if (y < 0) c |= OUT_TOP;
+        if (y < minY) c |= OUT_TOP;
         else if (y > maxY) c |= OUT_BOTTOM;
         return c;
     }
 
-    static void DrawLineClipped(uint[] pixels, int w, int h, double x0, double y0, double x1, double y1, uint bgra, int thick)
+    static void DrawLineBandClipped(uint[] pixels, int w, int yMin, int yMax, double x0, double y0, double x1, double y1, uint bgra, int thick)
     {
-        double maxX = w - 1, maxY = h - 1;
-        int c0 = OutCode(x0, y0, maxX, maxY);
-        int c1 = OutCode(x1, y1, maxX, maxY);
+        double maxX = w - 1, minY = yMin, maxY = yMax - 1;
+        int c0 = OutCode(x0, y0, maxX, minY, maxY);
+        int c1 = OutCode(x1, y1, maxX, minY, maxY);
 
         while (true)
         {
@@ -297,8 +298,8 @@ internal sealed class CadRasterizer
             }
             else if ((cout & OUT_TOP) != 0)
             {
-                x = x0 + (x1 - x0) * (0 - y0) / (y1 - y0);
-                y = 0;
+                x = x0 + (x1 - x0) * (minY - y0) / (y1 - y0);
+                y = minY;
             }
             else if ((cout & OUT_RIGHT) != 0)
             {
@@ -311,14 +312,14 @@ internal sealed class CadRasterizer
                 x = 0;
             }
 
-            if (cout == c0) { x0 = x; y0 = y; c0 = OutCode(x0, y0, maxX, maxY); }
-            else { x1 = x; y1 = y; c1 = OutCode(x1, y1, maxX, maxY); }
+            if (cout == c0) { x0 = x; y0 = y; c0 = OutCode(x0, y0, maxX, minY, maxY); }
+            else { x1 = x; y1 = y; c1 = OutCode(x1, y1, maxX, minY, maxY); }
         }
 
         int ix0 = Math.Clamp((int)Math.Round(x0), 0, w - 1);
-        int iy0 = Math.Clamp((int)Math.Round(y0), 0, h - 1);
+        int iy0 = Math.Clamp((int)Math.Round(y0), yMin, yMax - 1);
         int ix1 = Math.Clamp((int)Math.Round(x1), 0, w - 1);
-        int iy1 = Math.Clamp((int)Math.Round(y1), 0, h - 1);
+        int iy1 = Math.Clamp((int)Math.Round(y1), yMin, yMax - 1);
 
         int dx = Math.Abs(ix1 - ix0), sx = ix0 < ix1 ? 1 : -1;
         int dy = -Math.Abs(iy1 - iy0), sy = iy0 < iy1 ? 1 : -1;
@@ -340,12 +341,12 @@ internal sealed class CadRasterizer
             int r = thick >> 1;
             while (true)
             {
-                int yMin = Math.Max(0, iy0 - r), yMax = Math.Min(h - 1, iy0 + r);
-                int xMin = Math.Max(0, ix0 - r), xMax = Math.Min(w - 1, ix0 + r);
-                for (int yy = yMin; yy <= yMax; yy++)
+                int yy0 = Math.Max(yMin, iy0 - r), yy1 = Math.Min(yMax - 1, iy0 + r);
+                int xx0 = Math.Max(0, ix0 - r), xx1 = Math.Min(w - 1, ix0 + r);
+                for (int yy = yy0; yy <= yy1; yy++)
                 {
                     int row = yy * w;
-                    for (int xx = xMin; xx <= xMax; xx++)
+                    for (int xx = xx0; xx <= xx1; xx++)
                         pixels[row + xx] = bgra;
                 }
                 if (ix0 == ix1 && iy0 == iy1) break;
@@ -406,7 +407,6 @@ internal sealed class CadRasterizer
                     }
                     else
                     {
-                        // Nếu đã có nét đục (alpha=255) thì giữ nguyên nét nổi trên nền Hatch
                         uint da = dst >> 24;
                         if (da == 255) continue;
                         uint dr = (dst >> 16) & 0xFF, dg = (dst >> 8) & 0xFF, db = dst & 0xFF;

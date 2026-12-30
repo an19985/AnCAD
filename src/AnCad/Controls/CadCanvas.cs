@@ -116,8 +116,6 @@ public sealed class CadCanvas : FrameworkElement
     int _bmpW, _bmpH;
     double _bmpDpi = 1.0;
     uint[] _recyclePixels;
-    Entity[] _entitySnapshot;
-    int _entitySnapshotVer = -1;
     CancellationTokenSource _renderCts;
     int _renderSeq;
     bool _renderInFlight;
@@ -228,8 +226,6 @@ public sealed class CadCanvas : FrameworkElement
 
     void OnDocChanged()
     {
-        _entitySnapshot = null;
-        _entitySnapshotVer = -1;
         if (Selection.Count > 16)
         {
             var alive = new HashSet<Entity>(Doc.Entities);
@@ -338,14 +334,7 @@ public sealed class CadCanvas : FrameworkElement
         int pxH = Math.Max(1, (int)Math.Ceiling(ActualHeight * dpi));
 
         int ver = Doc.Version;
-        if (_entitySnapshot == null || _entitySnapshotVer != ver || _entitySnapshot.Length != Doc.Entities.Count)
-        {
-            _entitySnapshot = Doc.Entities.ToArray();
-            _entitySnapshotVer = ver;
-        }
-
-        var entities = _entitySnapshot;
-        var spatial = Doc.Spatial;
+        var displayCache = Doc.DisplayCache;
         var layers = CadRasterizer.SnapshotLayers(Doc, dpi);
         var viewSnap = View;
         var reuse = Interlocked.Exchange(ref _recyclePixels, null);
@@ -360,7 +349,7 @@ public sealed class CadCanvas : FrameworkElement
         {
             try
             {
-                var res = CadRasterizer.Render(entities, spatial, layers, viewSnap, pxW, pxH, dpi, ver, reuse, cts.Token);
+                var res = CadRasterizer.Render(displayCache, layers, viewSnap, pxW, pxH, dpi, ver, reuse, cts.Token);
                 if (res == null || cts.IsCancellationRequested) return;
                 Dispatcher.BeginInvoke(DispatcherPriority.Render, () => ApplyRenderResult(res, seq));
             }

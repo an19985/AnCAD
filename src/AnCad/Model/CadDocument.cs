@@ -59,6 +59,7 @@ public sealed class CadDocument : Notifier
     bool _layerMapDirty = true;
 
     readonly SpatialGrid _spatial = new();
+    readonly RenderSceneCache _displayCache = new();
 
     public CadDocument()
     {
@@ -83,6 +84,17 @@ public sealed class CadDocument : Notifier
             if (!_spatial.IsValid(Entities.Count, Version))
                 _spatial.Build(Entities, Version);
             return _spatial;
+        }
+    }
+
+    /// <summary>Danh sách hiển thị phẳng theo lớp (RTC float + Chunk) để vẽ đa nhân siêu nhanh.</summary>
+    public RenderSceneCache DisplayCache
+    {
+        get
+        {
+            if (!_displayCache.IsValid(Entities.Count, Version))
+                _displayCache.Build(Entities, Version);
+            return _displayCache;
         }
     }
 
@@ -194,6 +206,7 @@ public sealed class CadDocument : Notifier
     public void PrepareForDisplay()
     {
         EnsureLayerMap();
+        _displayCache.Build(Entities, Version); // Cũng đồng thời làm ấm Bounds song song trên mọi nhân CPU
         _spatial.Build(Entities, Version);
     }
 

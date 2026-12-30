@@ -54,13 +54,15 @@ public static class CadFileService
 
     public static CadDoc Load(string path)
     {
+        if (BinaryCadCache.TryLoad(path, out var cached))
+            return cached;
+
         string ext = Path.GetExtension(path).ToLowerInvariant();
         bool isDwg = ext == ".dwg";
 
-        if (isDwg)
-            return LoadDwgResilient(path);
-
-        return LoadDxfResilient(path);
+        CadDoc doc = isDwg ? LoadDwgResilient(path) : LoadDxfResilient(path);
+        BinaryCadCache.SaveInBackground(path, doc);
+        return doc;
     }
 
     static CadDoc ConvertAcadDocument(ACadSharp.CadDocument src, string path, bool isDwg)
@@ -95,7 +97,13 @@ public static class CadFileService
 
     static CadDoc LoadDwgResilient(string path)
     {
-        var cfg = new DwgReaderConfiguration { Failsafe = true, ReadSummaryInfo = false };
+        var cfg = new DwgReaderConfiguration
+        {
+            Failsafe = true,
+            ReadSummaryInfo = false,
+            KeepUnknownEntities = false,
+            KeepUnknownNonGraphicalObjects = false
+        };
         byte[] raw = File.ReadAllBytes(path);
         using var ms = new MemoryStream(raw, writable: false);
         using var reader = new DwgReader(ms);
@@ -267,9 +275,24 @@ public static class CadFileService
     static CadDoc LoadDxfResilient(string path)
     {
         byte[] raw = File.ReadAllBytes(path);
+
+        // Đường nhanh chuẩn CAD thương mại: quét thẳng mảng byte không cấp phát chuỗi cho DXF ASCII
         try
         {
-            var cfg = new DxfReaderConfiguration { Failsafe = true, CreateDefaults = false };
+            if (FastDxfReader.TryLoad(raw, path, out var fastDoc))
+                return fastDoc;
+        }
+        catch { }
+
+        try
+        {
+            var cfg = new DxfReaderConfiguration
+            {
+                Failsafe = true,
+                CreateDefaults = false,
+                KeepUnknownEntities = false,
+                KeepUnknownNonGraphicalObjects = false
+            };
             using var ms = new MemoryStream(raw, writable: false);
             var src = DxfReader.Read(ms, cfg);
             return ConvertAcadDocument(src, path, isDwg: false);
