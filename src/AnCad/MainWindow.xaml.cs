@@ -82,7 +82,7 @@ public partial class MainWindow : Window
         AiChatHost.Visibility = Visibility.Collapsed;
 #endif
 
-        Log($"Chào mừng đến với AnCAD v1.3.4! {_license.Message}");
+        Log($"Chào mừng đến với AnCAD v{DriveUpdaterService.CurrentVersion}! {_license.Message}");
         Loaded += (_, _) => _ = CheckForUpdatesSilentlyAsync();
     }
 
@@ -90,7 +90,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            await Task.Delay(2500);
+            await Task.Delay(1800);
 #if ENABLE_MCP
             const bool isStandard = false;
 #else
@@ -100,14 +100,9 @@ public partial class MainWindow : Window
             var mf = await DriveUpdaterService.FetchManifestAsync(src, isStandard);
             if (!DriveUpdaterService.IsNewerVersion(mf.Version)) return;
 
-            var ask = MessageBox.Show(this,
-                $"Đã có bản cập nhật mới AnCAD v{mf.Version} (Ngày {mf.ReleaseDate})!\n\n{mf.Notes}\n\nBạn có muốn tải và tự động cập nhật ngay bây giờ không?",
-                "Có bản cập nhật mới", MessageBoxButton.YesNo, MessageBoxImage.Information);
-            if (ask == MessageBoxResult.Yes)
-            {
-                var dlg = new OnlineUpdateDialog(isStandard, () => OnApplyUpdateZip(null, null), mf, autoDownload: true) { Owner = this };
-                dlg.ShowDialog();
-            }
+            Log($"Phát hiện phiên bản mới AnCAD v{mf.Version} — đang tự động tải và cập nhật trực tiếp...");
+            var dlg = new OnlineUpdateDialog(isStandard, () => OnApplyUpdateZip(null, null), mf, autoDownload: true, autoRestart: true) { Owner = this };
+            dlg.ShowDialog();
         }
         catch { /* Bỏ qua im lặng nếu không có mạng */ }
     }

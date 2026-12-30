@@ -103,12 +103,28 @@ public static class CadFileService
             var src = reader.Read();
             return ConvertAcadDocument(src, path, isDwg: true);
         }
-        catch (ArgumentException ex) when (ex.Message.Contains("same key", StringComparison.OrdinalIgnoreCase))
+        catch
         {
-            // Khôi phục bản vẽ khi file DWG có khóa bảng trùng lặp (VD: *Paper_Space)
+            // Khôi phục bản vẽ khi file DWG bị lỗi bảng/khóa trùng lặp (VD: *Paper_Space, default entry, v.v.)
             var recovered = RecoverFromDwgReader(reader, path);
-            if (recovered != null) return recovered;
+            if (recovered != null && (recovered.Entities.Count > 0 || recovered.Layers.Count > 1))
+                return recovered;
             throw;
+        }
+    }
+
+    static void SetTableEntryNameUnsafe(ACadSharp.Tables.TableEntry entry, string newName)
+    {
+        const System.Reflection.BindingFlags Flags =
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        for (var t = entry.GetType(); t != null; t = t.BaseType)
+        {
+            var f = t.GetField("_name", Flags) ?? t.GetField("<Name>k__BackingField", Flags);
+            if (f != null)
+            {
+                f.SetValue(entry, newName);
+                return;
+            }
         }
     }
 
@@ -127,21 +143,24 @@ public static class CadFileService
         var cadObjects = baseType?.GetField("cadObjects", Flags)?.GetValue(builder) as System.Collections.IDictionary;
         var docToBuild = baseType?.GetField("<DocumentToBuild>k__BackingField", Flags)?.GetValue(builder) as ACadSharp.CadDocument;
 
-        // Thử đổi tên các BlockRecord / Layer bị trùng tên (VD: hai bản ghi *Paper_Space) rồi chạy lại BuildDocument()
+        // Thử đổi tên các BlockRecord / TableEntry bị trùng bằng reflection (tránh lỗi "belongs to a default entry") rồi BuildDocument() lại
         if (cadObjects != null)
         {
-            var seenBlocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            int dupIdx = 1;
-            foreach (var obj in cadObjects.Values)
-            {
-                if (obj is ACadSharp.Tables.BlockRecord br && !string.IsNullOrEmpty(br.Name))
-                {
-                    if (!seenBlocks.Add(br.Name))
-                        br.Name = $"{br.Name}_dup{dupIdx++}";
-                }
-            }
             try
             {
+                var seenBlocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                int dupIdx = 1;
+                foreach (var obj in cadObjects.Values)
+                {
+                    if (obj is ACadSharp.Tables.BlockRecord br && !string.IsNullOrEmpty(br.Name))
+                    {
+                        if (!seenBlocks.Add(br.Name))
+                        {
+                            try { SetTableEntryNameUnsafe(br, $"{br.Name}_dup{dupIdx++}"); }
+                            catch { }
+                        }
+                    }
+                }
                 bType.GetMethod("BuildDocument", Flags)?.Invoke(builder, null);
                 if (docToBuild?.Entities != null && docToBuild.Entities.Any())
                     return ConvertAcadDocument(docToBuild, path, isDwg: true);
@@ -149,7 +168,9 @@ public static class CadFileService
             catch { }
         }
 
-        var modelEntities = bType.GetProperty("ModelSpaceEntities", Flags)?.GetValue(builder) as IEnumerable<ACadSharp.Entities.Entity>;
+        IEnumerable<ACadSharp.Entities.Entity> modelEntities = null;
+        try { modelEntities = bType.GetProperty("ModelSpaceEntities", Flags)?.GetValue(builder) as IEnumerable<ACadSharp.Entities.Entity>; }
+        catch { }
 
         var doc = new CadDoc
         {
@@ -164,27 +185,35 @@ public static class CadFileService
         {
             foreach (var l in docToBuild.Layers)
             {
-                if (doc.GetLayer(l.Name) != null) continue;
-                doc.Layers.Add(new Model.Layer(l.Name, FromAcadColor(l.Color))
+                try
                 {
-                    Visible = l.IsOn,
-                    Frozen = l.Flags.HasFlag(LayerFlags.Frozen),
-                    Locked = l.Flags.HasFlag(LayerFlags.Locked)
-                });
-            }
-        }
-        if (cadObjects != null)
-        {
-            foreach (var obj in cadObjects.Values)
-            {
-                if (obj is ACadSharp.Tables.Layer l && doc.GetLayer(l.Name) == null)
-                {
+                    if (string.IsNullOrEmpty(l.Name) || doc.GetLayer(l.Name) != null) continue;
                     doc.Layers.Add(new Model.Layer(l.Name, FromAcadColor(l.Color))
                     {
                         Visible = l.IsOn,
                         Frozen = l.Flags.HasFlag(LayerFlags.Frozen),
                         Locked = l.Flags.HasFlag(LayerFlags.Locked)
                     });
+                }
+                catch { }
+            }
+        }
+        if (cadObjects != null)
+        {
+            foreach (var obj in cadObjects.Values)
+            {
+                if (obj is ACadSharp.Tables.Layer l && !string.IsNullOrEmpty(l.Name) && doc.GetLayer(l.Name) == null)
+                {
+                    try
+                    {
+                        doc.Layers.Add(new Model.Layer(l.Name, FromAcadColor(l.Color))
+                        {
+                            Visible = l.IsOn,
+                            Frozen = l.Flags.HasFlag(LayerFlags.Frozen),
+                            Locked = l.Flags.HasFlag(LayerFlags.Locked)
+                        });
+                    }
+                    catch { }
                 }
             }
         }
@@ -193,17 +222,34 @@ public static class CadFileService
 
         // 2. Lấy các đối tượng vẽ (ưu tiên DocumentToBuild.Entities -> ModelSpaceEntities -> cadObjects)
         var entityList = new List<ACadSharp.Entities.Entity>();
-        if (docToBuild?.Entities != null && docToBuild.Entities.Any())
-            entityList.AddRange(docToBuild.Entities);
-        else if (modelEntities != null && modelEntities.Any())
-            entityList.AddRange(modelEntities);
-        else if (cadObjects != null)
+        try
         {
+            if (docToBuild?.Entities != null && docToBuild.Entities.Any())
+                entityList.AddRange(docToBuild.Entities);
+        }
+        catch { }
+
+        if (entityList.Count == 0 && modelEntities != null)
+        {
+            try { entityList.AddRange(modelEntities); }
+            catch { }
+        }
+
+        if (entityList.Count == 0 && cadObjects != null)
+        {
+            var msOnly = new List<ACadSharp.Entities.Entity>();
+            var allEnts = new List<ACadSharp.Entities.Entity>();
             foreach (var obj in cadObjects.Values)
             {
                 if (obj is ACadSharp.Entities.Entity ent)
-                    entityList.Add(ent);
+                {
+                    allEnts.Add(ent);
+                    if (ent.Owner is ACadSharp.Tables.BlockRecord obr &&
+                        string.Equals(obr.Name, "*Model_Space", StringComparison.OrdinalIgnoreCase))
+                        msOnly.Add(ent);
+                }
             }
+            entityList.AddRange(msOnly.Count > 0 ? msOnly : allEnts);
         }
 
         foreach (var e in entityList)

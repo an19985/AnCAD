@@ -91,7 +91,10 @@ public partial class AiChatPanel : UserControl
         CbModel.Items.Clear();
         var list = ModelPresets[provider];
         foreach (var m in list) CbModel.Items.Add(m);
-        CbModel.Text = !string.IsNullOrWhiteSpace(preferred) ? preferred : list[0];
+        string target = !string.IsNullOrWhiteSpace(preferred) ? preferred : list[0];
+        if (!list.Contains(target)) CbModel.Items.Insert(0, target);
+        CbModel.SelectedItem = target;
+        CbModel.Text = target;
     }
 
     void OnToggleSettings(object sender, RoutedEventArgs e)
