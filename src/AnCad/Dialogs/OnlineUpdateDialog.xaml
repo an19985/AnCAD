@@ -20,7 +20,7 @@
         <!-- Thông tin phiên bản hiện tại -->
         <Border Grid.Row="0" Background="{StaticResource BgPanel}" CornerRadius="3" Padding="12">
             <StackPanel>
-                <TextBlock x:Name="TbEditionHeader" Text="AnCAD — Phiên bản hiện tại: 1.3.8" FontWeight="Bold" FontSize="13.5" Foreground="#6CA4FF"/>
+                <TextBlock x:Name="TbEditionHeader" Text="AnCAD — Phiên bản hiện tại: 1.3.9" FontWeight="Bold" FontSize="13.5" Foreground="#6CA4FF"/>
                 <TextBlock x:Name="TbEditionNote" Text="Bản Standard (Không MCP): tự động kiểm tra và tải bản sạch không có MCP từ GitHub." FontSize="11.5" Foreground="{StaticResource FgMuted}" Margin="0,3,0,0"/>
             </StackPanel>
         </Border>

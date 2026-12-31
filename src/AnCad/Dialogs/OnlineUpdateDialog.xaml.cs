@@ -59,7 +59,7 @@ public partial class OnlineUpdateDialog : Window
             _cts = new CancellationTokenSource();
             _latest = await DriveUpdaterService.FetchManifestAsync(src, _isStandard, _cts.Token);
 
-            bool newer = DriveUpdaterService.IsNewerVersion(_latest.Version);
+            bool newer = DriveUpdaterService.IsUpdateAvailable(_latest, _isStandard);
             if (newer)
             {
                 TbCheckResult.Foreground = new SolidColorBrush(Color.FromRgb(0x5B, 0xD6, 0x7D));

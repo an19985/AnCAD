@@ -26,7 +26,26 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Publish AnCad_Standard.exe (No-MCP)
+      - name: Resolve version
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "VER=${TAG#v}" >> $GITHUB_ENV
+
+      # ---- Bố cục nhiều tệp nhỏ (exe nhẹ + dll) + gói cập nhật từng tệp ----
+      - name: Publish multi-file Standard (No-MCP)
+        run: |
+          dotnet publish src/AnCad/AnCad.csproj -c Release -r win-x64 -p:EnableMcp=false \
+            --self-contained true -p:DebugType=none -p:DebugSymbols=false -o publish/standard
+          python3 scripts/make_packs.py publish/standard standard "$VER" AnCad_Standard.exe release_assets false
+
+      - name: Publish multi-file AI + MCP
+        run: |
+          dotnet publish src/AnCad/AnCad.csproj -c Release -r win-x64 -p:EnableMcp=true \
+            --self-contained true -p:DebugType=none -p:DebugSymbols=false -o publish/ai_mcp
+          python3 scripts/make_packs.py publish/ai_mcp ai_mcp "$VER" AnCad_AI_MCP.exe release_assets true
+
+      # ---- Bản 1 tệp .exe (cầu nối cho máy đang dùng bản cũ, tự chuyển sang nhiều tệp) ----
+      - name: Publish bridge AnCad_Standard.exe (No-MCP)
         run: |
           dotnet publish src/AnCad/AnCad.csproj -c Release -r win-x64 \
             -p:EnableMcp=false \
@@ -37,7 +56,7 @@ jobs:
             -p:DebugSymbols=false \
             -o release_out/standard
 
-      - name: Publish AnCad_AI_MCP.exe (AI + MCP)
+      - name: Publish bridge AnCad_AI_MCP.exe (AI + MCP)
         run: |
           dotnet publish src/AnCad/AnCad.csproj -c Release -r win-x64 \
             -p:EnableMcp=true \
@@ -79,3 +98,4 @@ jobs:
             release_out/ai_mcp/AnCad_AI_MCP.exe
             release_out/mcp/AnCadMcp.exe
             release_out/keygen/AnCadKeyGen.exe
+            release_assets/*

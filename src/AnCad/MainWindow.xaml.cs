@@ -99,7 +99,7 @@ public partial class MainWindow : Window
 #endif
             string src = DriveUpdaterService.LoadSavedSource(isStandard);
             var mf = await DriveUpdaterService.FetchManifestAsync(src, isStandard);
-            if (!DriveUpdaterService.IsNewerVersion(mf.Version)) return;
+            if (!DriveUpdaterService.IsUpdateAvailable(mf, isStandard)) return;
 
             Log($"Phát hiện phiên bản mới AnCAD v{mf.Version} — đang tự động tải và cập nhật trực tiếp...");
             var dlg = new OnlineUpdateDialog(isStandard, () => OnApplyUpdateZip(null, null), mf, autoDownload: true, autoRestart: true) { Owner = this };

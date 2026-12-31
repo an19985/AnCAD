@@ -203,7 +203,7 @@ public static class UpdaterService
     }
 
     /// <summary>Khởi động bản mới ngay khi ứng dụng hiện tại thoát.</summary>
-    static void ScheduleRestart(string exe)
+    internal static void ScheduleRestart(string exe)
     {
         _restartExe = exe;
         if (_exitHooked) return;
@@ -235,14 +235,15 @@ public static class UpdaterService
                 bool left = false;
                 try
                 {
-                    foreach (var f in Directory.EnumerateFiles(dir, "*.old"))
+                    foreach (var f in Directory.EnumerateFiles(dir, "*.old", SearchOption.AllDirectories))
                     {
                         try { File.Delete(f); } catch { left = true; }
                     }
-                    string dl = Path.Combine(dir, "Updates", "_download");
-                    if (Directory.Exists(dl))
-                        foreach (var f in Directory.EnumerateFiles(dl, "*.exe"))
-                            try { File.Delete(f); } catch { }
+                    foreach (var sub in new[] { "_download", "_pending" })
+                    {
+                        string dl = Path.Combine(dir, "Updates", sub);
+                        if (Directory.Exists(dl)) { try { Directory.Delete(dl, true); } catch { } }
+                    }
                 }
                 catch { }
                 if (!left) break;

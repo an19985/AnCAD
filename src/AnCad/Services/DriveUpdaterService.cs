@@ -18,6 +18,8 @@ public sealed class DriveUpdateManifest
     /// <summary>"zip" hoặc "exe"</summary>
     public string FileType { get; set; } = "exe";
     public string Notes { get; set; } = "";
+    /// <summary>Đường dẫn files_*.json (cập nhật từng tệp nhỏ). Rỗng nếu chỉ có exe/zip.</summary>
+    public string FilesUrl { get; set; } = "";
 }
 
 /// <summary>
@@ -27,7 +29,7 @@ public sealed class DriveUpdateManifest
 /// </summary>
 public static class DriveUpdaterService
 {
-    public const string CurrentVersion = "1.3.8";
+    public const string CurrentVersion = "1.3.9";
 
     // Kho lưu trữ GitHub Releases mặc định
     public const string DefaultGitHubRepo = "an19985/AnCAD";
@@ -46,7 +48,7 @@ public static class DriveUpdaterService
 
     static DriveUpdaterService()
     {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("AnCAD-Updater/1.3.8");
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("AnCAD-Updater/1.3.9");
         Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
     }
 
@@ -95,6 +97,10 @@ public static class DriveUpdaterService
         }
         return false;
     }
+
+    /// <summary>Có bản mới, hoặc đang chạy bản 1 tệp .exe cũ cần chuyển sang bố cục nhiều tệp nhỏ.</summary>
+    public static bool IsUpdateAvailable(DriveUpdateManifest mf, bool isStandard) =>
+        IsNewerVersion(mf.Version) || (!string.IsNullOrEmpty(mf.FilesUrl) && DeltaUpdater.IsLegacyLayout(isStandard));
 
     public static bool IsNewerVersion(string remoteVersion, string currentVersion = CurrentVersion)
     {
@@ -155,6 +161,12 @@ public static class DriveUpdaterService
 
         string downloadUrl = "";
         string fileType = "exe";
+        string filesUrl = "";
+        string filesName = isStandardNoMcp ? "files_standard.json" : "files_ai_mcp.json";
+        if (root.TryGetProperty("assets", out var assets0) && assets0.ValueKind == JsonValueKind.Array)
+            foreach (var a in assets0.EnumerateArray())
+                if (string.Equals(a.TryGetProperty("name", out var n0) ? n0.GetString() : "", filesName, StringComparison.OrdinalIgnoreCase))
+                    filesUrl = a.TryGetProperty("browser_download_url", out var u0) ? u0.GetString() ?? "" : "";
 
         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
@@ -181,7 +193,7 @@ public static class DriveUpdaterService
             }
         }
 
-        if (string.IsNullOrEmpty(downloadUrl))
+        if (string.IsNullOrEmpty(downloadUrl) && string.IsNullOrEmpty(filesUrl))
             throw new InvalidOperationException(
                 isStandardNoMcp
                     ? "Bản phát hành trên GitHub không chứa tệp AnCad_Standard.exe (không MCP)."
@@ -194,6 +206,7 @@ public static class DriveUpdaterService
             Version = tag,
             ReleaseDate = pubDate,
             DownloadUrl = downloadUrl,
+            FilesUrl = filesUrl,
             FileType = fileType,
             Notes = string.IsNullOrWhiteSpace(notes) ? $"Bản phát hành v{tag} trên GitHub ({DefaultGitHubRepo})." : notes
         };
@@ -205,6 +218,17 @@ public static class DriveUpdaterService
         IProgress<(long Downloaded, long Total)> progress,
         CancellationToken ct = default)
     {
+        if (!string.IsNullOrWhiteSpace(mf.FilesUrl))
+        {
+            try
+            {
+                var dr = await DeltaUpdater.InstallAsync(mf.FilesUrl, isStandardNoMcp, progress, ct);
+                if (dr.Success || string.IsNullOrWhiteSpace(mf.DownloadUrl) || !DeltaUpdater.IsLegacyLayout(isStandardNoMcp))
+                    return dr;
+            }
+            catch (Exception) when (!string.IsNullOrWhiteSpace(mf.DownloadUrl) && DeltaUpdater.IsLegacyLayout(isStandardNoMcp)) { }
+        }
+
         string src = !string.IsNullOrWhiteSpace(mf.DownloadUrl) ? mf.DownloadUrl : mf.FileId;
         string url = ToDirectDownloadUrl(src);
         if (string.IsNullOrEmpty(url))
